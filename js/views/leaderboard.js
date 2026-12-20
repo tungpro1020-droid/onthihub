@@ -520,7 +520,7 @@ export function renderLeaderboardView() {
         </div>
         <div class="flex items-center gap-2 flex-wrap">
           <select class="select" id="lb-scope-select" style="width:auto;min-width:140px;">
-            <option value="season" ${scope === 'season' ? 'selected' : ''}>Mùa này (Tháng)</option>
+            <option value="season" ${scope === 'season' ? 'selected' : ''}>Mùa hiện tại</option>
             <option value="all" ${scope === 'all' ? 'selected' : ''}>Tất cả thời gian</option>
           </select>
           <select class="select" id="lb-grade-select" style="width:auto;min-width:130px;">

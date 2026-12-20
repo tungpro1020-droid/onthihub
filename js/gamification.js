@@ -174,9 +174,22 @@ export function currentSeasonKey(date = new Date()) {
   return `${y}-${m}`;
 }
 
+const SEASON_EPOCH_YEAR = 2026;
+const SEASON_EPOCH_MONTH = 12;
+
+export function getSeasonNumber(key = currentSeasonKey()) {
+  const [yStr, mStr] = String(key).split('-');
+  const y = Number(yStr) || SEASON_EPOCH_YEAR;
+  const m = Number(mStr) || SEASON_EPOCH_MONTH;
+  return Math.max(1, (y - SEASON_EPOCH_YEAR) * 12 + (m - SEASON_EPOCH_MONTH) + 1);
+}
+
 export function formatSeasonLabel(key = currentSeasonKey()) {
-  const [y, m] = String(key).split('-');
-  return `Mùa Tháng ${Number(m)}/${y}`;
+  const [yStr, mStr] = String(key).split('-');
+  const y = Number(yStr) || SEASON_EPOCH_YEAR;
+  const m = Number(mStr) || SEASON_EPOCH_MONTH;
+  const num = getSeasonNumber(key);
+  return `Mùa ${num} — ${String(m).padStart(2, '0')}/${y}`;
 }
 
 export function daysLeftInSeason() {
@@ -312,7 +325,7 @@ export function getCategoryMetricDisplay(categoryId, row) {
       };
     }
     case 'overall':
-      return { main: `${Number(row.xp_value || 0).toLocaleString('vi-VN')} XP`, sub: `Mùa ${formatSeasonLabel()}` };
+      return { main: `${Number(row.xp_value || 0).toLocaleString('vi-VN')} XP`, sub: formatSeasonLabel() };
     case 'time':
       return { main: formatStudyHours(row.total_minutes), sub: `${row.questions_done || 0} câu đã làm` };
     case 'volume':
