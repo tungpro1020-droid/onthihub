@@ -6,6 +6,7 @@ import { todayIsoDate } from './utils.js';
 
 const THEME_KEY = 'onthihub_theme';
 const SEASON_KEY = 'onthihub_season';
+const MOTION_KEY = 'onthihub_motion';
 const SESSION_EXAM_KEY = 'onthihub_active_exam_v1';
 
 export const state = {
@@ -13,6 +14,7 @@ export const state = {
   backendMode: 'demo',
   theme: 'light',
   season: 'noel', // 'noel' | 'aurora' | 'classic'
+  motion: 'on', // 'on' | 'off'
   route: 'dashboard',
   routeParam: '',
   subjects: [],
@@ -52,6 +54,18 @@ export function initTheme() {
   const isDecember = new Date().getMonth() === 11;
   state.season = savedSeason || (isDecember ? 'noel' : 'aurora');
   document.documentElement.setAttribute('data-season', state.season);
+
+  const savedMotion = localStorage.getItem(MOTION_KEY);
+  state.motion = savedMotion === 'off' ? 'off' : 'on';
+  document.documentElement.setAttribute('data-motion', state.motion);
+}
+
+export function setMotion(mode) {
+  const next = mode === 'off' ? 'off' : 'on';
+  state.motion = next;
+  localStorage.setItem(MOTION_KEY, next);
+  document.documentElement.setAttribute('data-motion', next);
+  triggerRender();
 }
 
 export function setSeason(seasonId) {

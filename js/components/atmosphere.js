@@ -6,7 +6,7 @@
  */
 import { icon } from '../icons.js';
 import { escapeHtml } from '../math.js';
-import { setSeason, state } from '../store.js';
+import { setMotion, setSeason, state } from '../store.js';
 import { pointer } from './interactions.js';
 
 export const SEASON_OPTIONS = [
@@ -90,14 +90,16 @@ export function renderAuthAtmosphere() {
 }
 
 const APP_LATEX_FLOATS = [
-  { latex: '\\int_a^b f(x)\\,dx', fallback: '∫ f(x)dx', top: '12%', left: '84%', size: '13px', rot: -6 },
-  { latex: '\\pi', fallback: 'π', top: '26%', left: '3%', size: '30px', rot: -10 },
-  { latex: '\\Sigma', fallback: 'Σ', top: '54%', left: '93%', size: '28px', rot: 7 },
-  { latex: 'E=mc^2', fallback: 'E=mc²', top: '76%', left: '88%', size: '12.5px', rot: -4 },
-  { latex: '\\Delta', fallback: 'Δ', top: '82%', left: '5%', size: '28px', rot: 9 },
-  { latex: '\\infty', fallback: '∞', top: '38%', left: '95%', size: '26px', rot: -8 },
-  { latex: '\\log_2(x)', fallback: 'log₂x', top: '66%', left: '2%', size: '12px', rot: 5 },
-  { latex: '\\lambda=\\frac{v}{f}', fallback: 'λ=v/f', top: '16%', left: '46%', size: '12px', rot: -3 },
+  { latex: '\\int_a^b f(x)\\,dx', fallback: '∫ f(x)dx', top: '14%', left: '78%', size: '18px', rot: -6 },
+  { latex: '\\pi', fallback: 'π', top: '24%', left: '22%', size: '36px', rot: -10 },
+  { latex: '\\Sigma', fallback: 'Σ', top: '52%', left: '92%', size: '34px', rot: 7 },
+  { latex: 'E=mc^2', fallback: 'E=mc²', top: '78%', left: '84%', size: '16px', rot: -4 },
+  { latex: '\\Delta', fallback: 'Δ', top: '82%', left: '20%', size: '32px', rot: 9 },
+  { latex: '\\infty', fallback: '∞', top: '38%', left: '54%', size: '34px', rot: -8 },
+  { latex: '\\log_2(x)', fallback: 'log₂x', top: '66%', left: '38%', size: '16px', rot: 5 },
+  { latex: '\\lambda=\\frac{v}{f}', fallback: 'λ=v/f', top: '18%', left: '48%', size: '15px', rot: -3 },
+  { latex: 'e^{i\\pi}+1=0', fallback: 'e^(iπ)+1=0', top: '60%', left: '71%', size: '15px', rot: -5 },
+  { latex: '\\sqrt{x}', fallback: '√x', top: '36%', left: '86%', size: '28px', rot: 6 },
 ];
 
 export function renderAppAtmosphere() {
@@ -113,23 +115,25 @@ export function renderAppAtmosphere() {
         <div class="aurora-orb o1"></div>
         <div class="aurora-orb o2"></div>
         <div class="aurora-orb o3"></div>
+        <div class="aurora-orb o4"></div>
       </div>
-      <div class="floating-symbols" style="display:block;">
-        ${APP_LATEX_FLOATS.map((f, i) => `
-          <span
-            class="latex-float-item css-bob ${f.fallback.length <= 2 ? 'is-bare' : ''} hide-sm"
-            data-latex="${escapeHtml(f.latex)}"
-            data-fallback="${escapeHtml(f.fallback)}"
-            style="top:${f.top};left:${f.left};font-size:${f.size};--float-color:${palette[i % palette.length]};--base-rot:${f.rot}deg;--bob-x:${(i % 2 ? -1 : 1) * 9}px;--bob-y:${-12 - (i % 3) * 4}px;--bob-dur:${10 + (i % 4) * 2.2}s;--bob-delay:-${(i * 1.3).toFixed(1)}s;"
-          >${escapeHtml(f.fallback)}</span>
-        `).join('')}
-      </div>
+    </div>
+    <div class="app-ambient-latex" aria-hidden="true">
+      ${APP_LATEX_FLOATS.map((f, i) => `
+        <span
+          class="latex-float-item is-bare ambient-drift ${i >= 6 ? 'hide-sm' : ''}"
+          data-latex="${escapeHtml(f.latex)}"
+          data-fallback="${escapeHtml(f.fallback)}"
+          style="top:${f.top};left:${f.left};font-size:${f.size};--float-color:${palette[i % palette.length]};--base-rot:${f.rot}deg;--bob-x:${(i % 2 ? -1 : 1) * (16 + (i % 3) * 8)}px;--bob-y:${-20 - (i % 4) * 6}px;--bob-dur:${9 + (i % 4) * 2.2}s;--bob-delay:-${(i * 1.1).toFixed(1)}s;"
+        >${escapeHtml(f.fallback)}</span>
+      `).join('')}
     </div>
   `;
 }
 
 export function renderSeasonPicker(idSuffix = 'main') {
   const current = SEASON_OPTIONS.find((o) => o.id === state.season) || SEASON_OPTIONS[0];
+  const motionOn = state.motion !== 'off';
   return `
     <div class="season-picker" data-season-picker="${idSuffix}">
       <button type="button" class="season-trigger" data-season-toggle aria-haspopup="menu" aria-expanded="false" title="Đổi chủ đề màu sắc & hiệu ứng">
@@ -148,6 +152,14 @@ export function renderSeasonPicker(idSuffix = 'main') {
             ${opt.id === state.season ? icon('check', 15, 'text-primary') : ''}
           </button>
         `).join('')}
+        <div style="height:1px;background:var(--border);margin:4px 8px;"></div>
+        <button type="button" class="season-option ${motionOn ? 'active' : ''}" data-motion-toggle role="menuitem">
+          <span style="font-size:16px;line-height:1;">${motionOn ? '✨' : '⏸️'}</span>
+          <div style="flex:1;min-width:0;">
+            <div class="season-option-title">Hiệu ứng chuyển động: ${motionOn ? 'Bật' : 'Tắt'}</div>
+            <div class="season-option-desc">${motionOn ? 'Tuyết/hạt sáng, Aurora & công thức bay' : 'Chế độ tĩnh, tiết kiệm pin'}</div>
+          </div>
+        </button>
       </div>
     </div>
   `;
@@ -170,6 +182,11 @@ export function bindSeasonPickerEvents() {
         setSeason(btn.dataset.seasonPick);
         syncSnowCanvas();
       });
+    });
+    wrap.querySelector('[data-motion-toggle]')?.addEventListener('click', () => {
+      menu.classList.remove('open');
+      setMotion(state.motion === 'off' ? 'on' : 'off');
+      syncSnowCanvas();
     });
   });
 
@@ -211,17 +228,18 @@ function sizeCanvas() {
   canvasEl.height = h * dpr;
   if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  const count = w < 640 ? 22 : 38;
+  const count = w < 640 ? 28 : 54;
   flakes = Array.from({ length: count }, () => ({
     x: Math.random() * w,
     y: Math.random() * h,
-    r: 1.5 + Math.random() * 2.8,
-    vy: 0.42 + Math.random() * 0.9,
-    vx: (Math.random() - 0.5) * 0.35,
+    r: 1.6 + Math.random() * 3.0,
+    vy: 0.48 + Math.random() * 1.05,
+    vx: (Math.random() - 0.5) * 0.45,
     wobble: Math.random() * Math.PI * 2,
-    wobbleSpeed: 0.008 + Math.random() * 0.015,
-    gold: Math.random() < 0.2,
-    alpha: 0.42 + Math.random() * 0.45,
+    wobbleSpeed: 0.012 + Math.random() * 0.02,
+    gold: Math.random() < 0.25,
+    alpha: 0.50 + Math.random() * 0.45,
+    hue: ['#A5B4FC', '#67E8F9', '#F9A8D4', '#C4B5FD', '#FCD34D'][Math.floor(Math.random() * 5)],
   }));
 }
 
@@ -236,57 +254,69 @@ function stopSnow() {
 }
 
 function tickSnow() {
-  if (state.season !== 'noel') {
+  if ((state.season !== 'noel' && state.season !== 'aurora') || state.motion === 'off') {
     stopSnow();
     return;
   }
   const w = window.innerWidth;
   const h = window.innerHeight;
   const isLight = state.theme === 'light';
+  const isNoel = state.season === 'noel';
 
   ctx.clearRect(0, 0, w, h);
   for (const f of flakes) {
     f.wobble += f.wobbleSpeed;
-    f.x += f.vx + Math.sin(f.wobble) * 0.28;
-    f.y += f.vy;
+    f.x += f.vx + Math.sin(f.wobble) * (isNoel ? 0.42 : 0.32);
+    f.y += isNoel ? f.vy : -f.vy * 0.42;
 
     // Gentle breeze push away from mouse cursor
     if (pointer.active) {
       const dx = f.x - pointer.x;
       const dy = f.y - pointer.y;
       const dist = Math.hypot(dx, dy);
-      if (dist < 115 && dist > 1) {
-        const push = (1 - dist / 115) * 2.2;
+      if (dist < 125 && dist > 1) {
+        const push = (1 - dist / 125) * 2.4;
         f.x += (dx / dist) * push + pointer.vx * 0.08;
         f.y += (dy / dist) * push * 0.6;
       }
     }
 
-    if (f.y > h + 8) {
+    if (isNoel && f.y > h + 8) {
       f.y = -8;
+      f.x = Math.random() * w;
+    } else if (!isNoel && f.y < -8) {
+      f.y = h + 8;
       f.x = Math.random() * w;
     }
     if (f.x > w + 8) f.x = -8;
     if (f.x < -8) f.x = w + 8;
 
+    const pulse = isNoel ? 1 : (0.55 + 0.45 * Math.sin(f.wobble * 2));
     ctx.beginPath();
-    ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-    if (f.gold) {
-      ctx.fillStyle = `rgba(251, 191, 36, ${isLight ? f.alpha * 0.65 : f.alpha})`;
+    ctx.arc(f.x, f.y, isNoel ? f.r : f.r * (0.85 + pulse * 0.3), 0, Math.PI * 2);
+    if (isNoel) {
+      if (f.gold) {
+        ctx.fillStyle = `rgba(251, 191, 36, ${isLight ? f.alpha * 0.72 : f.alpha})`;
+      } else {
+        ctx.fillStyle = isLight
+          ? `rgba(217, 70, 90, ${f.alpha * 0.34})`
+          : `rgba(248, 250, 252, ${f.alpha})`;
+      }
     } else {
-      ctx.fillStyle = isLight
-        ? `rgba(217, 70, 90, ${f.alpha * 0.32})`
-        : `rgba(241, 245, 249, ${f.alpha})`;
+      ctx.globalAlpha = (isLight ? f.alpha * 0.42 : f.alpha * 0.7) * pulse;
+      ctx.fillStyle = f.hue;
     }
     ctx.fill();
+    ctx.globalAlpha = 1;
   }
   rafId = requestAnimationFrame(tickSnow);
 }
 
 export function syncSnowCanvas() {
-  document.body.classList.toggle('in-exam-room', state.route === 'exam');
-  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (state.season !== 'noel' || reduced) {
+  const inExam = Boolean(state.user && state.route === 'exam' && state.activeExam && !state.activeExam.submitted);
+  document.body.classList.toggle('in-exam-room', inExam);
+  const activeSeason = state.season === 'noel' || state.season === 'aurora';
+  if (!activeSeason || state.motion === 'off') {
     stopSnow();
     return;
   }

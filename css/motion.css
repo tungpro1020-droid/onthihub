@@ -365,11 +365,10 @@
 .app-atmosphere {
   position: fixed;
   inset: 0;
-  left: var(--sidebar-width);
   pointer-events: none;
   overflow: hidden;
   z-index: 0;
-  opacity: 0.72;
+  opacity: 0.95;
   transition: opacity 400ms ease;
 }
 [data-season="classic"] .app-atmosphere {
@@ -377,32 +376,109 @@
   display: none;
 }
 body.in-exam-room .app-atmosphere {
-  opacity: 0.24;
-}
-@media (max-width: 1024px) {
-  .app-atmosphere { left: 0; }
+  opacity: 0.28;
 }
 .app-atmosphere .aurora-orb {
-  opacity: 0.62;
-  filter: blur(88px);
+  opacity: 0.92;
+  filter: blur(66px);
 }
-.app-atmosphere .floating-symbols {
-  opacity: 0.58;
+.app-atmosphere .aurora-orb.o1 {
+  width: 620px;
+  height: 620px;
+  animation-duration: 11s;
 }
-body.in-exam-room .app-atmosphere .floating-symbols {
+.app-atmosphere .aurora-orb.o2 {
+  width: 560px;
+  height: 560px;
+  animation-duration: 13s;
+}
+.app-atmosphere .aurora-orb.o3 {
+  width: 520px;
+  height: 520px;
+  animation-duration: 12s;
+}
+.app-atmosphere .aurora-orb.o4 {
+  width: 440px;
+  height: 440px;
+  animation-duration: 15s;
+}
+
+/* Frosted glass cards & sidebar so vivid Aurora orbs visibly breathe through the whole app */
+[data-season="noel"][data-theme="dark"] .card,
+[data-season="noel"][data-theme="dark"] .sidebar {
+  background: rgba(13, 30, 28, 0.56);
+  backdrop-filter: blur(16px) saturate(130%);
+  -webkit-backdrop-filter: blur(16px) saturate(130%);
+}
+[data-season="noel"][data-theme="light"] .card,
+[data-season="noel"][data-theme="light"] .sidebar {
+  background: rgba(255, 252, 247, 0.68);
+  backdrop-filter: blur(14px) saturate(125%);
+  -webkit-backdrop-filter: blur(14px) saturate(125%);
+}
+[data-season="aurora"][data-theme="dark"] .card,
+[data-season="aurora"][data-theme="dark"] .sidebar {
+  background: rgba(14, 21, 44, 0.56);
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+}
+[data-season="aurora"][data-theme="light"] .card,
+[data-season="aurora"][data-theme="light"] .sidebar {
+  background: rgba(255, 255, 255, 0.68);
+  backdrop-filter: blur(14px) saturate(125%);
+  -webkit-backdrop-filter: blur(14px) saturate(125%);
+}
+[data-season="noel"] .quick-action-tile,
+[data-season="aurora"] .quick-action-tile,
+[data-season="noel"] .user-card,
+[data-season="aurora"] .user-card {
+  background: color-mix(in srgb, var(--surface) 48%, transparent);
+}
+[data-season="noel"] .question-card,
+[data-season="aurora"] .question-card {
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+}
+
+/* Visible subtle drifting LaTeX watermarks across the entire logged-in viewport (click-through) */
+.app-ambient-latex {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 22;
+}
+[data-season="classic"] .app-ambient-latex {
+  display: none;
+}
+.app-ambient-latex .latex-float-item.ambient-drift {
   opacity: 0.22;
+  font-weight: 700;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--float-color, var(--primary)) 45%, transparent));
+  animation: ambientLatexDrift var(--bob-dur, 11s) ease-in-out infinite alternate;
+  animation-delay: var(--bob-delay, 0s);
+}
+[data-theme="light"] .app-ambient-latex .latex-float-item.ambient-drift {
+  opacity: 0.16;
+}
+body.in-exam-room .app-ambient-latex .latex-float-item.ambient-drift {
+  opacity: 0.05;
+}
+@keyframes ambientLatexDrift {
+  0% { transform: translate3d(0, 0, 0) rotate(var(--base-rot, 0deg)) scale(0.96); }
+  50% { transform: translate3d(calc(var(--bob-x, 18px) * 0.6), calc(var(--bob-y, -22px) * 0.55), 0) rotate(calc(var(--base-rot, 0deg) + 7deg)) scale(1.04); }
+  100% { transform: translate3d(var(--bob-x, 18px), var(--bob-y, -22px), 0) rotate(calc(var(--base-rot, 0deg) - 5deg)) scale(1); }
 }
 
 /* Animated flowing hero banner gradient */
 .hero-banner {
-  background-size: 180% 180% !important;
-  animation: heroGradientFlow 14s ease-in-out infinite alternate;
+  background-size: 240% 240% !important;
+  animation: heroGradientFlow 8s ease-in-out infinite alternate;
 }
 .hero-banner::before {
-  animation: heroOrbFloat 11s ease-in-out infinite alternate;
+  animation: heroOrbFloat 9s ease-in-out infinite alternate;
 }
 .hero-banner::after {
-  animation: heroOrbFloat 14s ease-in-out infinite alternate-reverse;
+  animation: heroOrbFloat 11s ease-in-out infinite alternate-reverse;
 }
 @keyframes heroGradientFlow {
   0% { background-position: 0% 50%; }
@@ -489,34 +565,31 @@ body.in-exam-room .app-atmosphere .floating-symbols {
   50% { transform: translateY(-5px); }
 }
 
-/* IMPORTANT: Never hide floating LaTeX formulas under reduced motion — keep them visible & calm! */
-@media (prefers-reduced-motion: reduce) {
-  .latex-float-item.css-bob,
-  .hero-banner,
-  .hero-banner::before,
-  .hero-banner::after,
-  .progress-fill::after,
-  .status-dot.live::after,
-  .brand-mark,
-  .streak-pill,
-  .pomodoro-pill.running,
-  .btn-primary,
-  .podium-crown {
-    animation: none !important;
-  }
-  .q-exit-left,
-  .q-exit-right,
-  .q-enter-from-right,
-  .q-enter-from-left,
-  .choice-pop {
-    animation: none !important;
-  }
-  .cursor-spotlight,
-  .ui-ripple {
-    display: none !important;
-  }
-  .tilt-card,
-  .option-item {
-    transform: none !important;
-  }
+/* Motion toggle controlled by user in the theme menu (never hides LaTeX formulas!) */
+[data-motion="off"] .latex-float-item.css-bob,
+[data-motion="off"] .latex-float-item.ambient-drift,
+[data-motion="off"] .hero-banner,
+[data-motion="off"] .hero-banner::before,
+[data-motion="off"] .hero-banner::after,
+[data-motion="off"] .progress-fill::after,
+[data-motion="off"] .status-dot.live::after,
+[data-motion="off"] .brand-mark,
+[data-motion="off"] .streak-pill,
+[data-motion="off"] .pomodoro-pill.running,
+[data-motion="off"] .btn-primary,
+[data-motion="off"] .podium-crown,
+[data-motion="off"] .q-exit-left,
+[data-motion="off"] .q-exit-right,
+[data-motion="off"] .q-enter-from-right,
+[data-motion="off"] .q-enter-from-left,
+[data-motion="off"] .choice-pop {
+  animation: none !important;
+}
+[data-motion="off"] .cursor-spotlight,
+[data-motion="off"] .ui-ripple {
+  display: none !important;
+}
+[data-motion="off"] .tilt-card,
+[data-motion="off"] .option-item {
+  transform: none !important;
 }

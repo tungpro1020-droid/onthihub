@@ -40,7 +40,7 @@ let slideSwapTimer = null;
 let slideCleanTimer = null;
 
 function prefersReducedMotion() {
-  return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  return document.documentElement.getAttribute('data-motion') === 'off';
 }
 
 function clearSlideTimers() {

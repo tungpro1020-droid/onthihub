@@ -8,9 +8,8 @@
  */
 
 const REDUCED_MOTION = () =>
-  typeof window !== 'undefined' &&
-  window.matchMedia &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  typeof document !== 'undefined' &&
+  document.documentElement.getAttribute('data-motion') === 'off';
 
 const FINE_POINTER = () =>
   typeof window !== 'undefined' &&

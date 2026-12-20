@@ -15,12 +15,18 @@
   opacity: 0;
   transition: opacity 400ms var(--ease-out);
 }
-[data-season="noel"] .atmosphere-canvas {
-  opacity: 0.9;
+[data-season="noel"] .atmosphere-canvas,
+[data-season="aurora"] .atmosphere-canvas {
+  opacity: 0.92;
+}
+[data-motion="off"] .atmosphere-canvas {
+  opacity: 0 !important;
 }
 body.in-exam-room[data-season="noel"] .atmosphere-canvas,
-html[data-season="noel"] body.in-exam-room .atmosphere-canvas {
-  opacity: 0.18;
+body.in-exam-room[data-season="aurora"] .atmosphere-canvas,
+html[data-season="noel"] body.in-exam-room .atmosphere-canvas,
+html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
+  opacity: 0.16;
 }
 
 /* ---- AURORA THEME (VIBRANT MULTICOLOR YEAR-ROUND) ---- */
@@ -420,12 +426,10 @@ html[data-season="noel"] body.in-exam-room .atmosphere-canvas {
   background: linear-gradient(135deg, #4F46E5 0%, #7C3AED 45%, #0891B2 100%);
 }
 
-/* Respect user reduced motion preference (still keep static visual elements crisp!) */
-@media (prefers-reduced-motion: reduce) {
-  .aurora-orb,
-  .fairy-bulb {
-    animation: none !important;
-  }
+/* Motion toggle controlled by user in the theme menu */
+[data-motion="off"] .aurora-orb,
+[data-motion="off"] .fairy-bulb {
+  animation: none !important;
 }
 
 .auth-top-actions {
