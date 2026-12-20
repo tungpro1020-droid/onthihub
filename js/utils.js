@@ -82,6 +82,18 @@ export function difficultyLabel(level) {
   return map[level] || map.medium;
 }
 
+export const EXAM_TERMS = [
+  { id: 'GHK1', label: 'GHK I', fullLabel: 'Giữa học kỳ I', cls: 'badge-info' },
+  { id: 'CK1', label: 'CKI', fullLabel: 'Cuối học kỳ I', cls: 'badge-primary' },
+  { id: 'GHK2', label: 'GHK II', fullLabel: 'Giữa học kỳ II', cls: 'badge-warning' },
+  { id: 'CK2', label: 'CKII', fullLabel: 'Cuối học kỳ II', cls: 'badge-danger' },
+  { id: 'OTHER', label: 'Khác', fullLabel: 'Đề luyện tập khác', cls: 'badge-neutral' },
+];
+
+export function examTermInfo(term) {
+  return EXAM_TERMS.find((t) => t.id === term) || EXAM_TERMS[4];
+}
+
 export function questionTypeLabel(type) {
   const map = {
     mcq: 'Trắc nghiệm 4 lựa chọn',

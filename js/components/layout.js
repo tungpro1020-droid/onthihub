@@ -24,6 +24,7 @@ import { getPomodoroLabel, isPomodoroRunning, togglePomodoroPanel } from './pomo
 const ROUTE_TITLES = {
   dashboard: 'Tổng quan ôn thi',
   practice: 'Luyện đề & Giải theo dạng',
+  'exam-system': 'Hệ thống đề thi',
   exam: 'Phòng thi trực tuyến',
   wrong: 'Sổ tay câu sai',
   flashcards: 'Flashcard ghi nhớ',
@@ -65,6 +66,7 @@ export function renderShell(innerHtml) {
           <div class="nav-section-label">Học tập</div>
           ${navItem('dashboard', 'home', 'Tổng quan')}
           ${navItem('practice', 'book', 'Luyện đề')}
+          ${navItem('exam-system', 'layers', 'Hệ thống đề thi', state.exams.length > 0 ? `<span class="nav-badge primary">${state.exams.filter((e) => e.is_published !== false || isAdmin).length}</span>` : '')}
           ${navItem('wrong', 'wrong', 'Sổ tay câu sai', wrongCount > 0 ? `<span class="nav-badge">${wrongCount}</span>` : '')}
           ${navItem('flashcards', 'cards', 'Flashcard', dueCards > 0 ? `<span class="nav-badge primary">${dueCards}</span>` : '')}
           ${navItem('leaderboard', 'award', 'Bảng xếp hạng')}

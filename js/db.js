@@ -12,6 +12,8 @@ import {
   buildDemoPeerUsers,
   buildDemoPeerWrong,
   buildDemoSeedState,
+  SEED_SUBJECTS,
+  SEED_TOPICS,
 } from './seed-data.js';
 import {
   currentSeasonKey,
@@ -109,6 +111,20 @@ async function ensureLocalDb() {
   if (!Array.isArray(db.challenge_entries)) {
     db.challenge_entries = buildDemoChallengeEntries();
     dirty = true;
+  }
+
+  // Sync any newly added default subjects/topics without overwriting user edits
+  for (const s of SEED_SUBJECTS) {
+    if (!db.subjects.some((x) => x.id === s.id)) {
+      db.subjects.push({ ...s });
+      dirty = true;
+    }
+  }
+  for (const t of SEED_TOPICS) {
+    if (!db.topics.some((x) => x.id === t.id)) {
+      db.topics.push({ ...t });
+      dirty = true;
+    }
   }
 
   if (dirty) writeLocalDb(db);
@@ -1061,6 +1077,7 @@ export async function saveExam(exam) {
     duration_minutes: Math.max(1, Number(exam.duration_minutes) || 30),
     difficulty: exam.difficulty || 'medium',
     grade_level: String(exam.grade_level || 'Lớp 12').trim(),
+    exam_term: ['GHK1', 'CK1', 'GHK2', 'CK2', 'OTHER'].includes(exam.exam_term) ? exam.exam_term : null,
     year: exam.year ? Number(exam.year) : new Date().getFullYear(),
     is_published: exam.is_published !== false,
   };

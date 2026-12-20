@@ -108,7 +108,7 @@ export function renderPracticeView() {
 
                 <div>
                   <h3 class="exam-card-title">${escapeHtml(exam.title)}</h3>
-                  <p class="exam-card-desc mt-2">${escapeHtml(exam.description || 'Đề luyện tập kèm đáp án và lời giải chi tiết.')}</p>
+                  <p class="exam-card-desc mt-2" style="line-height:1.55;">${escapeHtml(exam.description || 'Đề luyện tập kèm đáp án và lời giải chi tiết.').replace(/\r?\n/g, '<br>')}</p>
                 </div>
 
                 <div class="exam-meta">

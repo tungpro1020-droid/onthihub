@@ -160,6 +160,7 @@ CREATE TABLE IF NOT EXISTS public.exams (
   duration_minutes INTEGER NOT NULL DEFAULT 45 CHECK (duration_minutes BETWEEN 1 AND 300),
   difficulty TEXT NOT NULL DEFAULT 'medium' CHECK (difficulty IN ('easy', 'medium', 'hard')),
   grade_level TEXT DEFAULT 'Lớp 12',
+  exam_term TEXT CHECK (exam_term IS NULL OR exam_term IN ('GHK1', 'CK1', 'GHK2', 'CK2', 'OTHER')),
   year INTEGER,
   is_published BOOLEAN NOT NULL DEFAULT TRUE,
   created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
@@ -167,6 +168,7 @@ CREATE TABLE IF NOT EXISTS public.exams (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_exams_subject ON public.exams(subject_id);
+CREATE INDEX IF NOT EXISTS idx_exams_grade_term ON public.exams(grade_level, exam_term);
 CREATE INDEX IF NOT EXISTS idx_exams_created_by ON public.exams(created_by);
 
 DROP TRIGGER IF EXISTS trg_exams_updated_at ON public.exams;

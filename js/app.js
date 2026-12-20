@@ -16,6 +16,7 @@ import { bindAdminEvents, renderAdminView } from './views/admin.js';
 import { bindAuthEvents, renderAuthView } from './views/auth.js';
 import { bindDashboardEvents, renderDashboardView } from './views/dashboard.js';
 import { bindExamEvents, cleanupExamRoom, renderExamView } from './views/exam.js';
+import { bindExamSystemEvents, renderExamSystemView } from './views/exam-system.js';
 import { bindFlashcardsEvents, cleanupFlashcards, renderFlashcardsView } from './views/flashcards.js';
 import { bindLeaderboardEvents, renderLeaderboardView } from './views/leaderboard.js';
 import { bindPracticeEvents, renderPracticeView } from './views/practice.js';
@@ -45,6 +46,10 @@ function renderApp() {
     case 'practice':
       viewHtml = renderPracticeView();
       bindFn = bindPracticeEvents;
+      break;
+    case 'exam-system':
+      viewHtml = renderExamSystemView();
+      bindFn = bindExamSystemEvents;
       break;
     case 'exam':
       viewHtml = renderExamView();

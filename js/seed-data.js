@@ -2,24 +2,17 @@ import { daysAgoIso } from './utils.js';
 
 export const SEED_SUBJECTS = [
   { id: 'toan', name: 'Toán học', code: 'MATH', description: 'Giải tích, Hàm số mũ - Logarit, Tích phân và Xác suất', color: '#4F46E5', icon: 'sigma', sort_order: 1 },
-  { id: 'ly', name: 'Vật lý', code: 'PHYS', description: 'Dao động cơ, Sóng, Điện xoay chiều và Quang học', color: '#0284C7', icon: 'atom', sort_order: 2 },
-  { id: 'hoa', name: 'Hóa học', code: 'CHEM', description: 'Este - Lipit, Dung dịch, Kim loại và Oxi hóa khử', color: '#0D9488', icon: 'flask', sort_order: 3 },
-  { id: 'anh', name: 'Tiếng Anh', code: 'ENG', description: 'Ngữ pháp, Từ vựng, Cụm động từ và Mệnh đề', color: '#7C3AED', icon: 'globe', sort_order: 4 },
+  { id: 'van', name: 'Ngữ văn', code: 'LIT', description: 'Đọc hiểu văn bản, Nghị luận xã hội và Nghị luận văn học', color: '#E11D48', icon: 'pen', sort_order: 2 },
+  { id: 'anh', name: 'Tiếng Anh', code: 'ENG', description: 'Ngữ pháp, Từ vựng, Cụm động từ và Mệnh đề', color: '#7C3AED', icon: 'globe', sort_order: 3 },
+  { id: 'ly', name: 'Vật lý', code: 'PHYS', description: 'Dao động cơ, Sóng, Điện xoay chiều và Quang học', color: '#0284C7', icon: 'atom', sort_order: 4 },
+  { id: 'hoa', name: 'Hóa học', code: 'CHEM', description: 'Este - Lipit, Dung dịch, Kim loại và Oxi hóa khử', color: '#0D9488', icon: 'flask', sort_order: 5 },
+  { id: 'sinh', name: 'Sinh học', code: 'BIO', description: 'Di truyền học, Sinh học tế bào, Tiến hóa và Sinh thái', color: '#16A34A', icon: 'dna', sort_order: 6 },
+  { id: 'su', name: 'Lịch sử', code: 'HIST', description: 'Lịch sử Việt Nam, Lịch sử thế giới và Di sản văn minh', color: '#D97706', icon: 'landmark', sort_order: 7 },
+  { id: 'dia', name: 'Địa lý', code: 'GEO', description: 'Địa lý tự nhiên, Kinh tế - xã hội và Kỹ năng Atlat', color: '#0891B2', icon: 'map', sort_order: 8 },
+  { id: 'tin', name: 'Tin học', code: 'CS', description: 'Thuật toán, Lập trình, Cơ sở dữ liệu, Mạng và Web', color: '#64748B', icon: 'code', sort_order: 9 },
 ];
 
-export const SEED_TOPICS = [
-  { id: 'toan-dao-ham', subject_id: 'toan', name: 'Đạo hàm & Ứng dụng', description: 'Đơn điệu, cực trị, giá trị lớn nhất - nhỏ nhất', sort_order: 1 },
-  { id: 'toan-tich-phan', subject_id: 'toan', name: 'Nguyên hàm & Tích phân', description: 'Tích phân cơ bản, đổi biến và tính diện tích', sort_order: 2 },
-  { id: 'toan-logarit', subject_id: 'toan', name: 'Hàm số mũ & Logarit', description: 'Phương trình và tính chất mũ - logarit', sort_order: 3 },
-  { id: 'toan-xac-suat', subject_id: 'toan', name: 'Tổ hợp & Xác suất', description: 'Quy tắc đếm, tổ hợp và xác suất cổ điển', sort_order: 4 },
-  { id: 'ly-dao-dong', subject_id: 'ly', name: 'Dao động điều hòa', description: 'Biên độ, tần số góc, chu kỳ và con lắc', sort_order: 1 },
-  { id: 'ly-dien', subject_id: 'ly', name: 'Dòng điện xoay chiều', description: 'Mạch RLC nối tiếp, cộng hưởng và công suất', sort_order: 2 },
-  { id: 'ly-song', subject_id: 'ly', name: 'Sóng cơ & Ánh sáng', description: 'Bước sóng, vận tốc truyền và giao thoa', sort_order: 3 },
-  { id: 'hoa-este', subject_id: 'hoa', name: 'Este & Lipit', description: 'Danh pháp, thủy phân và xà phòng hóa', sort_order: 1 },
-  { id: 'hoa-vo-co', subject_id: 'hoa', name: 'Kim loại & Dung dịch', description: 'pH, axit - bazơ và phản ứng oxi hóa khử', sort_order: 2 },
-  { id: 'anh-ngu-phap', subject_id: 'anh', name: 'Ngữ pháp trọng tâm', description: 'Thì động từ, điều kiện và mệnh đề quan hệ', sort_order: 1 },
-  { id: 'anh-tu-vung', subject_id: 'anh', name: 'Từ vựng & Phrasal Verbs', description: 'Cụm động từ và từ vựng học thuật', sort_order: 2 },
-];
+export const SEED_TOPICS = [];
 
 export const SEED_EXAMS = [
   {

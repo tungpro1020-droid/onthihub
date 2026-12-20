@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { escapeHtml, renderRichText, stripToPlainPreview } from '../math.js';
 import { getSubjectById, getTopicById, navigate, refreshData, state, triggerRender } from '../store.js';
 import { confirmDialog, openModal, showToast } from '../toast.js';
-import { difficultyLabel, downloadFile, parseQuickTextQuestions, questionTypeLabel, uid } from '../utils.js';
+import { difficultyLabel, downloadFile, EXAM_TERMS, examTermInfo, parseQuickTextQuestions, questionTypeLabel, uid } from '../utils.js';
 
 let adminTab = 'questions'; // 'questions' | 'exams' | 'bulk' | 'subjects'
 let filterSub = 'all';
@@ -40,7 +40,7 @@ function openExamModal(existing = null) {
             <input class="input" type="number" name="duration_minutes" min="1" max="300" value="${existing?.duration_minutes || 45}" />
           </div>
         </div>
-        <div class="grid grid-3">
+        <div class="grid grid-2">
           <div class="field">
             <label class="field-label">Độ khó</label>
             <select class="select" name="difficulty">
@@ -50,8 +50,19 @@ function openExamModal(existing = null) {
             </select>
           </div>
           <div class="field">
+            <label class="field-label">Kỳ thi (hiện trong Hệ thống đề thi)</label>
+            <select class="select" name="exam_term">
+              <option value="">— Không phân kỳ / Đề luyện tập —</option>
+              ${EXAM_TERMS.map((t) => `<option value="${t.id}" ${existing?.exam_term === t.id ? 'selected' : ''}>${t.label} — ${t.fullLabel}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-2">
+          <div class="field">
             <label class="field-label">Khối lớp</label>
-            <input class="input" name="grade_level" value="${escapeHtml(existing?.grade_level || 'Lớp 12')}" />
+            <select class="select" name="grade_level">
+              ${['Lớp 12', 'Lớp 11', 'Lớp 10', 'Lớp 9', 'Khác'].map((g) => `<option value="${g}" ${(existing?.grade_level || 'Lớp 12') === g ? 'selected' : ''}>${g}</option>`).join('')}
+            </select>
           </div>
           <div class="field">
             <label class="field-label">Năm</label>
@@ -85,6 +96,7 @@ function openExamModal(existing = null) {
             duration_minutes: Number(form.duration_minutes.value) || 45,
             difficulty: form.difficulty.value,
             grade_level: form.grade_level.value,
+            exam_term: form.exam_term.value || null,
             year: Number(form.year.value) || new Date().getFullYear(),
             description: form.description.value,
             is_published: form.is_published.checked,
@@ -537,7 +549,11 @@ export function renderAdminView() {
                   <tr>
                     <td>
                       <div class="fw-700">${escapeHtml(e.title)}</div>
-                      <div class="text-xs text-muted">${escapeHtml(e.grade_level || '')} • ${e.year || ''}</div>
+                      <div class="text-xs text-muted flex items-center gap-1 flex-wrap mt-1">
+                        <span>${escapeHtml(e.grade_level || '')}</span>
+                        ${e.exam_term ? `<span class="badge ${examTermInfo(e.exam_term).cls}" style="font-size:10px;padding:1px 6px;">${examTermInfo(e.exam_term).label}</span>` : ''}
+                        <span>• ${e.year || ''}</span>
+                      </div>
                     </td>
                     <td>${sub ? `<span class="badge badge-neutral">${escapeHtml(sub.name)}</span>` : '—'}</td>
                     <td class="fw-700">${cnt} câu</td>

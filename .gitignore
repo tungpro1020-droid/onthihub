@@ -17,3 +17,6 @@ npm-debug.log*
 node_modules/
 dist/
 __pycache__/
+
+# Skills nội bộ của workspace (không đẩy lên repo GitHub Public)
+.agents/
