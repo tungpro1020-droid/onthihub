@@ -1,10 +1,42 @@
-import { renderScoreTrendChart } from '../charts.js';
+import { renderCodeforcesRatingChart, renderScoreTrendChart, renderXpHistoryChart } from '../charts.js';
 import * as db from '../db.js';
+import { getCodeforcesRank, renderCfHandle } from '../gamification.js';
 import { icon } from '../icons.js';
 import { escapeHtml, renderRichText } from '../math.js';
 import { getQuestionById, getSubjectById, refreshData, state, triggerRender } from '../store.js';
 import { openModal, showToast } from '../toast.js';
 import { downloadFile, formatAnswerText, formatDateTimeVi, formatDuration, getEffectiveStreak } from '../utils.js';
+
+let chartTab = 'elo'; // 'elo' | 'xp' | 'score'
+let ratingCache = { key: '', history: [], profile: null };
+let xpCache = { key: '', points: [] };
+let loadingCharts = false;
+
+function getProgressChartKey() {
+  return `${state.user?.id}|${state.user?.elo_rating}|${state.user?.xp_total}|${state.attempts.length}`;
+}
+
+async function ensureProgressChartsLoaded() {
+  if (!state.user) return;
+  const key = getProgressChartKey();
+  if (ratingCache.key === key && xpCache.key === key) return;
+  if (loadingCharts) return;
+  loadingCharts = true;
+  try {
+    const [rh, xh] = await Promise.all([
+      db.getUserRatingHistory(state.user.id),
+      db.getMyXpHistory(30),
+    ]);
+    ratingCache = { key, history: rh?.history || [], profile: rh?.profile || null };
+    xpCache = { key, points: Array.isArray(xh) ? xh : [] };
+  } catch {
+    ratingCache = { key, history: [], profile: null };
+    xpCache = { key, points: [] };
+  } finally {
+    loadingCharts = false;
+    if (state.route === 'progress') triggerRender();
+  }
+}
 
 function computeBadges() {
   const attemptsCount = state.attempts.length;
@@ -72,6 +104,7 @@ async function openAttemptReplayModal(attempt) {
 }
 
 export function renderProgressView() {
+  ensureProgressChartsLoaded();
   const user = state.user;
   const chronoAttempts = [...state.attempts].reverse();
   const badges = computeBadges();
@@ -80,6 +113,11 @@ export function renderProgressView() {
   const totalQ = state.attempts.reduce((a, b) => a + (Number(b.total_questions) || 0), 0);
   const totalCorrect = state.attempts.reduce((a, b) => a + (Number(b.correct_count) || 0), 0);
   const accuracy = totalQ > 0 ? Math.round((totalCorrect / totalQ) * 100) : 0;
+  const eloNow = Math.round(Number(user?.elo_rating || 1200));
+  const eloMax = Math.round(Number(user?.elo_max || eloNow));
+  const ratedCnt = Number(user?.rated_attempts_count || 0);
+  const cfRank = getCodeforcesRank(eloNow, ratedCnt);
+  const maxRank = getCodeforcesRank(eloMax, ratedCnt);
 
   return `
     <div class="page-header">
@@ -111,15 +149,51 @@ export function renderProgressView() {
       </div>
     </div>
 
-    <div class="dashboard-split mb-4">
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2 class="section-title">Xu hướng điểm số (10 bài gần nhất)</h2>
-            <div class="text-xs text-muted">Thang điểm 10 quy đổi tự động</div>
+    <div class="card mb-4" style="border-left:5px solid ${cfRank.color};">
+      <div class="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <div class="text-xs fw-700 text-muted" style="text-transform:uppercase;letter-spacing:0.06em;">Hồ sơ Rank Codeforces & Aura</div>
+          <div class="flex items-center gap-2 flex-wrap mt-1">
+            <span style="font-size:22px;">${renderCfHandle(user?.full_name || 'Học sinh', eloNow, ratedCnt)}</span>
+            <span class="cf-rank-badge" style="color:${cfRank.color};">${escapeHtml(cfRank.name)}</span>
+          </div>
+          <div class="text-xs text-muted mt-1">
+            ${ratedCnt > 0
+              ? `Rating hiện tại: <strong style="color:${cfRank.color};">${eloNow}</strong> • Cao nhất: <strong style="color:${maxRank.color};">${eloMax}</strong> (${maxRank.name}) • ${ratedCnt} trận tính Elo`
+              : `Khởi điểm <strong>1200</strong> — hoàn thành 1 bài thi thật (không xem giải ngay) để mở rank!`}
           </div>
         </div>
-        ${renderScoreTrendChart(chronoAttempts)}
+        <div class="flex items-center gap-3 flex-wrap">
+          <div style="text-align:right;">
+            <div class="text-xs text-muted">XP tích lũy</div>
+            <div class="fw-800 text-primary" style="font-size:20px;">${Number(user?.xp_total || 0).toLocaleString('vi-VN')} XP</div>
+          </div>
+          <div style="text-align:right;">
+            <div class="text-xs text-muted">Mùa này</div>
+            <div class="fw-700" style="font-size:16px;">${Number(user?.xp_season || 0).toLocaleString('vi-VN')} XP</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dashboard-split mb-4">
+      <div class="card">
+        <div class="card-header flex-wrap gap-2">
+          <div>
+            <h2 class="section-title">${chartTab === 'elo' ? 'Biểu đồ Elo Rating (Codeforces)' : chartTab === 'xp' ? 'Biểu đồ XP cá nhân (30 ngày)' : 'Xu hướng điểm số (10 bài gần nhất)'}</h2>
+            <div class="text-xs text-muted">${chartTab === 'elo' ? 'Tăng/giảm theo độ khó đề, điểm bài thi thật và thách đấu' : chartTab === 'xp' ? 'XP chỉ tăng — đo độ chăm chỉ mỗi ngày' : 'Thang điểm 10 quy đổi tự động'}</div>
+          </div>
+          <div class="tabs">
+            <button class="tab-btn ${chartTab === 'elo' ? 'active' : ''}" data-prog-chart="elo" style="padding:5px 10px;font-size:12px;">Elo</button>
+            <button class="tab-btn ${chartTab === 'xp' ? 'active' : ''}" data-prog-chart="xp" style="padding:5px 10px;font-size:12px;">XP</button>
+            <button class="tab-btn ${chartTab === 'score' ? 'active' : ''}" data-prog-chart="score" style="padding:5px 10px;font-size:12px;">Điểm</button>
+          </div>
+        </div>
+        ${chartTab === 'elo'
+          ? renderCodeforcesRatingChart(ratingCache.history, eloNow, eloMax)
+          : chartTab === 'xp'
+            ? renderXpHistoryChart(xpCache.points)
+            : renderScoreTrendChart(chronoAttempts)}
       </div>
 
       <div class="card">
@@ -196,7 +270,10 @@ export function renderProgressView() {
                     <td>${sub ? `<span class="badge badge-neutral">${escapeHtml(sub.name)}</span>` : 'Tổng hợp'}</td>
                     <td class="fw-600">${att.correct_count}/${att.total_questions}</td>
                     <td class="mono text-sm">${formatDuration(att.duration_seconds)}</td>
-                    <td><span class="badge ${s >= 8 ? 'badge-success' : s >= 5 ? 'badge-warning' : 'badge-danger'}">${s.toFixed(1)}</span></td>
+                    <td>
+                      <span class="badge ${s >= 8 ? 'badge-success' : s >= 5 ? 'badge-warning' : 'badge-danger'}">${s.toFixed(1)}</span>
+                      ${att.elo_delta !== null && att.elo_delta !== undefined ? `<div class="text-xs ${Number(att.elo_delta) >= 0 ? 'cf-delta-pos' : 'cf-delta-neg'} mt-1">${Number(att.elo_delta) >= 0 ? '+' : ''}${att.elo_delta} Elo</div>` : ''}
+                    </td>
                     <td style="text-align:right;"><button class="btn btn-secondary btn-sm" data-replay-attempt="${escapeHtml(att.id)}">${icon('eye', 14)} Xem lại</button></td>
                   </tr>
                 `;
@@ -210,6 +287,13 @@ export function renderProgressView() {
 }
 
 export function bindProgressEvents() {
+  document.querySelectorAll('[data-prog-chart]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      chartTab = btn.dataset.progChart;
+      triggerRender();
+    });
+  });
+
   document.getElementById('profile-goal-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.target;

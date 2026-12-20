@@ -1,13 +1,17 @@
+import { renderCodeforcesRatingChart } from '../charts.js';
 import * as db from '../db.js';
 import {
+  CF_RANKS,
   daysLeftInSeason,
   formatSeasonLabel,
   formatStudyHours,
   getCategoryMetricDisplay,
+  getCodeforcesRank,
   getPublicDisplayName,
   getTierByXp,
   LEADERBOARD_CATEGORIES,
   MAX_STREAK_SHIELDS,
+  renderCfHandle,
   SHIELD_COST_XP,
   sortRowsByCategory,
   TIERS,
@@ -20,7 +24,7 @@ import { formatDuration, getInitials, shuffle } from '../utils.js';
 import { startExamSession } from './exam.js';
 
 let lbTab = 'ranking'; // 'ranking' | 'challenges'
-let categoryId = 'overall';
+let categoryId = 'elo';
 let scope = 'season'; // 'season' | 'all'
 let subjectFilter = 'all';
 let gradeFilter = 'all';
@@ -31,7 +35,80 @@ let loadError = '';
 let lastFetchKey = '';
 
 function getFetchKey() {
-  return `${scope}|${subjectFilter}|${gradeFilter}|${state.user?.id}|${state.user?.xp_total}|${state.user?.show_on_leaderboard}|${state.user?.use_nickname}|${state.user?.nickname}`;
+  return `${scope}|${subjectFilter}|${gradeFilter}|${state.user?.id}|${state.user?.xp_total}|${state.user?.elo_rating}|${state.user?.show_on_leaderboard}|${state.user?.use_nickname}|${state.user?.nickname}`;
+}
+
+async function openUserRatingModal(userId) {
+  openModal({
+    title: 'Hồ sơ Elo Rating (Codeforces)',
+    wide: true,
+    bodyHtml: `<div class="empty-state" style="padding:36px;"><div class="boot-spinner"></div><p class="text-muted text-sm">Đang tải biểu đồ Rating...</p></div>`,
+    footerHtml: `<button class="btn btn-primary" data-modal-close>Đóng</button>`,
+    onMount: async (root) => {
+      const body = root.querySelector('.modal-body');
+      try {
+        const res = await db.getUserRatingHistory(userId);
+        const prof = res?.profile;
+        const hist = res?.history || [];
+        if (!prof) throw new Error('Không tìm thấy hồ sơ thí sinh.');
+        const rk = getCodeforcesRank(prof.elo_rating, prof.rated_attempts_count);
+        const maxRk = getCodeforcesRank(prof.elo_max, prof.rated_attempts_count);
+        body.innerHTML = `
+          <div class="flex items-center justify-between flex-wrap gap-3 mb-4">
+            <div class="flex items-center gap-3">
+              <div class="avatar" style="width:52px;height:52px;font-size:18px;background:${escapeHtml(prof.avatar_color || '#4F46E5')};">
+                ${escapeHtml(getInitials(prof.display_name))}
+              </div>
+              <div>
+                <div style="font-size:21px;">${renderCfHandle(prof.display_name, prof.elo_rating, prof.rated_attempts_count)}</div>
+                <div class="flex items-center gap-2 flex-wrap mt-1">
+                  <span class="cf-rank-badge" style="color:${rk.color};">${escapeHtml(rk.name)}</span>
+                  <span class="text-xs text-muted">${escapeHtml(prof.grade_level)} • ${prof.rated_attempts_count} trận tính Elo</span>
+                </div>
+              </div>
+            </div>
+            <div class="flex gap-3">
+              <div class="card-soft" style="padding:8px 12px;text-align:center;">
+                <div class="text-xs text-muted">Rating</div>
+                <div class="fw-800" style="font-size:18px;color:${rk.color};">${prof.rated_attempts_count > 0 ? prof.elo_rating : 'Unrated'}</div>
+              </div>
+              <div class="card-soft" style="padding:8px 12px;text-align:center;">
+                <div class="text-xs text-muted">Max Rating</div>
+                <div class="fw-800" style="font-size:18px;color:${maxRk.color};">${prof.rated_attempts_count > 0 ? prof.elo_max : '—'}</div>
+              </div>
+              <div class="card-soft" style="padding:8px 12px;text-align:center;">
+                <div class="text-xs text-muted">Tổng XP</div>
+                <div class="fw-800 text-primary" style="font-size:18px;">${Number(prof.xp_total || 0).toLocaleString('vi-VN')}</div>
+              </div>
+            </div>
+          </div>
+          ${renderCodeforcesRatingChart(hist, prof.elo_rating, prof.elo_max)}
+          ${hist.length > 0 ? `
+            <div class="table-wrap mt-4">
+              <table class="data-table">
+                <thead><tr><th>Bài thi / Trận đấu</th><th>Điểm</th><th>Elo cũ → mới</th><th style="text-align:right;">Thay đổi</th></tr></thead>
+                <tbody>
+                  ${hist.slice(-8).reverse().map((h) => `
+                    <tr>
+                      <td>
+                        <div class="fw-600 text-sm">${escapeHtml(h.title)}</div>
+                        <div class="text-xs text-muted">${new Date(h.created_at).toLocaleDateString('vi-VN')} • Đề ~${h.exam_rating}</div>
+                      </td>
+                      <td class="fw-700">${Number(h.score).toFixed(1)}</td>
+                      <td class="mono text-sm">${h.rating_before} → <strong>${h.rating_after}</strong></td>
+                      <td style="text-align:right;" class="${Number(h.rating_delta) >= 0 ? 'cf-delta-pos' : 'cf-delta-neg'}">${Number(h.rating_delta) >= 0 ? '+' : ''}${h.rating_delta}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : ''}
+        `;
+      } catch (err) {
+        body.innerHTML = `<div class="card-soft text-danger text-sm">${escapeHtml(err.message)}</div>`;
+      }
+    },
+  });
 }
 
 export function invalidateLeaderboardCache() {
@@ -247,6 +324,16 @@ function openTierGuideModal() {
         <p class="text-sm text-secondary" style="margin:0;">
           Điểm <strong>XP Mùa</strong> được đặt lại mỗi tháng để học sinh mới luôn có cơ hội leo top, trong khi <strong>Tổng XP</strong> được lưu trọn đời!
         </p>
+        <div class="fw-700 text-sm">Bảng Rank Codeforces (Elo Rating — tăng/giảm theo thực lực)</div>
+        <div class="grid grid-2" style="gap:7px;">
+          ${CF_RANKS.map((rk) => `
+            <div class="card-soft flex items-center justify-between gap-2" style="padding:8px 11px;border-left:4px solid ${rk.color};">
+              ${renderCfHandle(rk.name, rk.min, 1)}
+              <span class="text-xs mono text-muted">${rk.max >= 9000 ? `${rk.min}+` : `${rk.min}–${rk.max}`}</span>
+            </div>
+          `).join('')}
+        </div>
+        <div class="fw-700 text-sm mt-2">Hạng mùa XP (chỉ tăng — đo độ chăm chỉ)</div>
         <div class="grid grid-2" style="gap:8px;">
           ${TIERS.map((t) => `
             <div class="card-soft flex items-center gap-3" style="padding:10px 12px;border-left:4px solid ${t.color};">
@@ -294,7 +381,7 @@ function renderPodium(topThree, cat) {
         const title = cat.titles[rank - 1] || `Top ${rank}`;
         const medal = rank === 1 ? '👑' : rank === 2 ? '🥈' : '🥉';
         return `
-          <div class="card podium-card rank-${rank} ${row.is_me ? 'is-me' : ''}">
+          <div class="card podium-card rank-${rank} ${row.is_me ? 'is-me' : ''} lb-row-clickable" data-open-cf-profile="${escapeHtml(row.user_id)}">
             <div class="podium-crown">${medal}</div>
             <div class="podium-avatar-wrap rank-${rank}">
               <div class="avatar podium-avatar" style="background:${escapeHtml(row.avatar_color || '#4F46E5')};">
@@ -303,7 +390,7 @@ function renderPodium(topThree, cat) {
               <span class="podium-rank-num">#${rank}</span>
             </div>
             <div class="podium-title-pill rank-${rank}">${escapeHtml(title)}</div>
-            <div class="podium-name">${escapeHtml(row.display_name)}${row.is_me ? ' <span class="badge badge-primary" style="font-size:10px;padding:1px 6px;">Bạn</span>' : ''}</div>
+            <div class="podium-name">${renderCfHandle(row.display_name, row.elo_rating || 1200, row.rated_attempts_count ?? 0)}${row.is_me ? ' <span class="badge badge-primary" style="font-size:10px;padding:1px 6px;">Bạn</span>' : ''}</div>
             <div class="text-xs text-muted">${escapeHtml(row.grade_level)} • ${tier.emoji} ${tier.name}</div>
             <div class="podium-metric">${escapeHtml(metric.main)}</div>
             <div class="text-xs text-muted">${escapeHtml(metric.sub)}</div>
@@ -349,19 +436,25 @@ export function renderLeaderboardView() {
     </div>
 
     <!-- Personal Rank / Tier / Streak Shield Strip -->
+    ${(() => {
+      const myElo = Math.round(Number(user?.elo_rating || 1200));
+      const myEloMax = Math.round(Number(user?.elo_max || myElo));
+      const myRated = Number(user?.rated_attempts_count || 0);
+      const myCf = getCodeforcesRank(myElo, myRated);
+      return `
     <div class="lb-hero mb-4">
-      <div class="lb-tier-badge" style="background:${tier.bg};color:${tier.color};">
-        <span style="font-size:30px;line-height:1;">${tier.emoji}</span>
+      <div class="lb-tier-badge" style="background:color-mix(in srgb, ${myCf.color} 14%, transparent);color:${myCf.color};border:1px solid color-mix(in srgb, ${myCf.color} 35%, transparent);">
+        <span style="font-size:24px;line-height:1;font-weight:900;">${myRated > 0 ? myElo : '—'}</span>
         <div>
-          <div class="text-xs fw-700" style="text-transform:uppercase;letter-spacing:0.06em;opacity:0.8;">Hạng mùa của bạn</div>
-          <div style="font-size:19px;font-weight:800;line-height:1.2;">${tier.name}</div>
+          <div class="text-xs fw-700" style="text-transform:uppercase;letter-spacing:0.06em;opacity:0.85;">${escapeHtml(myCf.name)}</div>
+          <div style="font-size:13px;font-weight:700;line-height:1.2;">${user?.role === 'admin' ? 'Admin' : renderCfHandle(getPublicDisplayName(user), myElo, myRated)}</div>
         </div>
       </div>
 
       <div style="flex:1;min-width:220px;">
         <div class="flex items-center justify-between text-sm mb-1 flex-wrap gap-2">
-          <span><strong>${seasonXp.toLocaleString('vi-VN')} XP</strong> mùa này <span class="text-muted">(Tổng: ${Number(user?.xp_total || 0).toLocaleString('vi-VN')} XP)</span></span>
-          <span class="text-xs fw-600">${tier.next ? `Còn ${tier.needed} XP lên ${tier.next.emoji} ${tier.next.name}` : 'Đã đạt bậc cao nhất!'}</span>
+          <span><strong>${tier.emoji} ${tier.name}</strong> • <strong>${seasonXp.toLocaleString('vi-VN')} XP</strong> mùa <span class="text-muted">(Tổng: ${Number(user?.xp_total || 0).toLocaleString('vi-VN')} XP${myRated > 0 ? ` • Max Elo: ${myEloMax}` : ''})</span></span>
+          <span class="text-xs fw-600">${tier.next ? `Còn ${tier.needed} XP lên ${tier.next.emoji} ${tier.next.name}` : 'Đã đạt bậc XP cao nhất!'}</span>
         </div>
         <div class="progress-track" style="height:9px;">
           <div class="progress-fill" style="width:${tier.progressPct}%;background:${tier.color};"></div>
@@ -369,7 +462,8 @@ export function renderLeaderboardView() {
         <div class="flex items-center gap-3 mt-2 text-xs text-muted flex-wrap">
           <span>${myIndex >= 0 ? `Hạng hiện tại: <strong>#${myIndex + 1}</strong> (${activeCat.shortLabel})` : (user?.role === 'admin' ? 'Tài khoản Admin mặc định không nằm trên BXH học sinh' : (user?.show_on_leaderboard === false ? 'Bạn đang ở chế độ ẩn danh' : 'Chưa có dữ liệu hạng'))}</span>
           <span>•</span>
-          <span>Combo kỷ lục: <strong>x${user?.best_combo || 0}</strong></span>
+          <span>Bấm vào tên thí sinh để xem biểu đồ Elo Codeforces</span>
+          ${aboveRow && myRow && categoryId === 'elo' && myRated > 0 ? `<span>• Còn <strong>${Math.max(1, (aboveRow.elo_rating || 1200) - (myRow.elo_rating || 1200))} Elo</strong> vượt qua ${escapeHtml(aboveRow.display_name)}!</span>` : ''}
           ${aboveRow && myRow && categoryId === 'overall' ? `<span>• Còn <strong>${Math.max(1, aboveRow.xp_value - myRow.xp_value)} XP</strong> vượt qua ${escapeHtml(aboveRow.display_name)}!</span>` : ''}
         </div>
       </div>
@@ -387,6 +481,8 @@ export function renderLeaderboardView() {
         </button>
       </div>
     </div>
+      `;
+    })()}
 
     ${loadError ? `<div class="card-soft mb-4 flex items-center justify-between gap-2 flex-wrap" style="border-color:var(--danger-border);background:var(--danger-soft);color:var(--danger-text);"><span>${escapeHtml(loadError)}</span><button class="btn btn-secondary btn-sm" id="lb-retry-btn">Thử lại</button></div>` : ''}
 
@@ -454,7 +550,7 @@ export function renderLeaderboardView() {
                   const metric = getCategoryMetricDisplay(activeCat.id, row);
                   const topTitle = rank <= 3 ? activeCat.titles[rank - 1] : '';
                   return `
-                    <tr class="${row.is_me ? 'lb-row-me' : ''}">
+                    <tr class="${row.is_me ? 'lb-row-me' : ''} lb-row-clickable" data-open-cf-profile="${escapeHtml(row.user_id)}" title="Bấm để xem biểu đồ Elo Codeforces">
                       <td>
                         <span class="lb-rank-chip rank-${rank <= 3 ? rank : 'other'}">${rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`}</span>
                       </td>
@@ -465,7 +561,7 @@ export function renderLeaderboardView() {
                           </div>
                           <div>
                             <div class="fw-700 text-sm flex items-center gap-1 flex-wrap">
-                              ${escapeHtml(row.display_name)}
+                              ${renderCfHandle(row.display_name, row.elo_rating || 1200, row.rated_attempts_count ?? 0)}
                               ${row.is_me ? '<span class="badge badge-primary" style="font-size:10px;padding:1px 6px;">Bạn</span>' : ''}
                               ${row.hidden_self ? '<span class="badge badge-neutral" style="font-size:10px;padding:1px 6px;">Ẩn</span>' : ''}
                               ${topTitle ? `<span class="badge badge-warning" style="font-size:10px;padding:1px 6px;">${escapeHtml(topTitle)}</span>` : ''}
@@ -540,7 +636,7 @@ export function renderLeaderboardView() {
                     <div class="flex items-center justify-between gap-2 text-sm" style="padding:5px 0;${i > 0 ? 'border-top:1px solid var(--border);' : ''}">
                       <div class="flex items-center gap-2">
                         <span class="fw-700" style="width:22px;">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`}</span>
-                        <span class="fw-600">${escapeHtml(e.display_name)}${e.user_id === user?.id ? ' <span class="badge badge-primary" style="font-size:9.5px;padding:0 5px;">Bạn</span>' : ''}</span>
+                        <span class="fw-600">${renderCfHandle(e.display_name, e.elo_rating || 1200, e.rated_attempts_count ?? 0)}${e.user_id === user?.id ? ' <span class="badge badge-primary" style="font-size:9.5px;padding:0 5px;">Bạn</span>' : ''}</span>
                       </div>
                       <div class="flex items-center gap-2">
                         <span class="text-xs text-muted mono">${formatDuration(e.duration_seconds)}</span>
@@ -616,6 +712,13 @@ export function bindLeaderboardEvents() {
   document.getElementById('lb-retry-btn')?.addEventListener('click', () => {
     invalidateLeaderboardCache();
     triggerRender();
+  });
+
+  document.querySelectorAll('[data-open-cf-profile]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const uidTarget = el.dataset.openCfProfile;
+      if (uidTarget) openUserRatingModal(uidTarget);
+    });
   });
 
   document.getElementById('buy-shield-btn')?.addEventListener('click', async () => {

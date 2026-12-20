@@ -6,8 +6,64 @@
  * - Leaderboard categories & Top 3 special titles
  */
 
+import { escapeHtml } from './math.js';
+
 export const SHIELD_COST_XP = 150;
 export const MAX_STREAK_SHIELDS = 3;
+
+export const CF_RANKS = [
+  { id: 'newbie', name: 'Newbie', short: 'Newbie', min: 0, max: 1199, color: '#808080', band: '#CCCCCC', auraClass: 'cf-aura-newbie' },
+  { id: 'pupil', name: 'Pupil', short: 'Pupil', min: 1200, max: 1399, color: '#008000', band: '#77FF77', auraClass: 'cf-aura-pupil' },
+  { id: 'specialist', name: 'Specialist', short: 'Specialist', min: 1400, max: 1599, color: '#03A89E', band: '#77DDBB', auraClass: 'cf-aura-specialist' },
+  { id: 'expert', name: 'Expert', short: 'Expert', min: 1600, max: 1899, color: '#0000FF', band: '#AAAAFF', auraClass: 'cf-aura-expert' },
+  { id: 'cm', name: 'Candidate Master', short: 'CM', min: 1900, max: 2099, color: '#AA00AA', band: '#FF88FF', auraClass: 'cf-aura-cm' },
+  { id: 'master', name: 'Master', short: 'Master', min: 2100, max: 2299, color: '#FF8C00', band: '#FFCC88', auraClass: 'cf-aura-master' },
+  { id: 'im', name: 'International Master', short: 'IM', min: 2300, max: 2399, color: '#FF8C00', band: '#FFBB55', auraClass: 'cf-aura-im' },
+  { id: 'gm', name: 'Grandmaster', short: 'GM', min: 2400, max: 2599, color: '#FF0000', band: '#FF7777', auraClass: 'cf-aura-gm' },
+  { id: 'igm', name: 'International Grandmaster', short: 'IGM', min: 2600, max: 2999, color: '#FF0000', band: '#FF3333', auraClass: 'cf-aura-igm' },
+  { id: 'lgm', name: 'Legendary Grandmaster', short: 'LGM', min: 3000, max: 9999, color: '#FF0000', band: '#AA0000', auraClass: 'cf-aura-lgm', isLgm: true },
+];
+
+export function getCodeforcesRank(rating = 1200, ratedCount = 1) {
+  if (ratedCount === 0) {
+    return {
+      id: 'unrated',
+      name: 'Unrated',
+      short: 'Unrated',
+      min: 0,
+      max: 1199,
+      color: '#64748B',
+      band: '#CCCCCC',
+      auraClass: 'cf-aura-unrated',
+      isUnrated: true,
+      isLgm: false,
+      next: CF_RANKS[1],
+    };
+  }
+  const r = Math.max(0, Math.round(Number(rating) || 1200));
+  let idx = 0;
+  for (let i = 0; i < CF_RANKS.length; i++) {
+    if (r >= CF_RANKS[i].min) idx = i;
+  }
+  return {
+    ...CF_RANKS[idx],
+    isUnrated: false,
+    isLgm: Boolean(CF_RANKS[idx].isLgm),
+    next: CF_RANKS[idx + 1] || null,
+  };
+}
+
+export function renderCfHandle(name, rating = 1200, ratedCount = 1, extraClass = '') {
+  const clean = String(name || 'Học sinh').trim() || 'Học sinh';
+  const rank = getCodeforcesRank(rating, ratedCount);
+  const titleText = rank.isUnrated
+    ? `${clean} • Unrated (Chưa có trận tính Elo)`
+    : `${clean} • ${rank.name} (${Math.round(Number(rating) || 1200)})`;
+  if (rank.isLgm && clean.length >= 2) {
+    return `<span class="cf-handle ${rank.auraClass} ${extraClass}" title="${escapeHtml(titleText)}"><span class="cf-lgm-first">${escapeHtml(clean[0])}</span>${escapeHtml(clean.slice(1))}</span>`;
+  }
+  return `<span class="cf-handle ${rank.auraClass} ${extraClass}" title="${escapeHtml(titleText)}">${escapeHtml(clean)}</span>`;
+}
 
 export const TIERS = [
   { id: 'bronze', name: 'Đồng', minXp: 0, color: '#B45309', bg: '#FEF3C7', emoji: '🥉' },
@@ -20,11 +76,21 @@ export const TIERS = [
 
 export const LEADERBOARD_CATEGORIES = [
   {
+    id: 'elo',
+    label: 'Elo Rating',
+    shortLabel: 'Elo',
+    icon: 'target',
+    desc: 'Xếp hạng thực lực chuẩn Codeforces (tăng/giảm theo độ khó đề, điểm bài thi thật và đối đầu phòng thách đấu).',
+    titles: ['Grand Top 1', 'Master Top 2', 'Expert Top 3'],
+    sortKey: 'elo_rating',
+    metricLabel: 'Elo',
+  },
+  {
     id: 'overall',
     label: 'Tổng hợp XP',
-    shortLabel: 'Tổng hợp',
+    shortLabel: 'XP',
     icon: 'award',
-    desc: 'Xếp hạng theo điểm XP (mùa giải reset mỗi tháng để ai cũng có cơ hội leo top).',
+    desc: 'Xếp hạng độ chăm chỉ theo XP (chỉ tăng, mùa giải reset mỗi tháng để ai cũng có cơ hội leo top).',
     titles: ['Quán Quân Mùa', 'Á Quân Mùa', 'Hạng Ba Mùa'],
     sortKey: 'xp_value',
     metricLabel: 'XP',
@@ -236,6 +302,14 @@ export function generateChallengeCode(subjectCode = 'THI') {
 
 export function getCategoryMetricDisplay(categoryId, row) {
   switch (categoryId) {
+    case 'elo': {
+      const rated = Number(row.rated_attempts_count || 0);
+      const rk = getCodeforcesRank(row.elo_rating || 1200, rated);
+      return {
+        main: rated > 0 ? `${Math.round(Number(row.elo_rating || 1200))}` : 'Unrated',
+        sub: rated > 0 ? `${rk.name} • Max ${Math.round(Number(row.elo_max || row.elo_rating || 1200))}` : 'Chưa thi tính Elo',
+      };
+    }
     case 'overall':
       return { main: `${Number(row.xp_value || 0).toLocaleString('vi-VN')} XP`, sub: `Mùa ${formatSeasonLabel()}` };
     case 'time':
@@ -274,6 +348,14 @@ export function sortRowsByCategory(rows, categoryId, scope = 'season') {
   }));
 
   enriched.sort((a, b) => {
+    if (categoryId === 'elo') {
+      const aRated = Number(a.rated_attempts_count || 0) > 0 ? 1 : 0;
+      const bRated = Number(b.rated_attempts_count || 0) > 0 ? 1 : 0;
+      if (aRated !== bRated) return bRated - aRated;
+      const diff = Number(b.elo_rating || 1200) - Number(a.elo_rating || 1200);
+      if (diff !== 0) return diff;
+      return Number(b.xp_total || 0) - Number(a.xp_total || 0);
+    }
     if (categoryId === 'accuracy') {
       const aQual = (a.attempts_count || 0) >= 2 ? 1 : 0;
       const bQual = (b.attempts_count || 0) >= 2 ? 1 : 0;

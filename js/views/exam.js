@@ -1,6 +1,6 @@
 import { renderProgressRing } from '../charts.js';
 import * as db from '../db.js';
-import { getTierByXp } from '../gamification.js';
+import { getCodeforcesRank, getTierByXp } from '../gamification.js';
 import { icon } from '../icons.js';
 import { escapeHtml, renderRichText } from '../math.js';
 import {
@@ -191,6 +191,7 @@ async function submitExam(skipConfirm = false) {
   isSubmitting = true;
   stopExamTimer();
   const prevTier = getTierByXp(state.user?.xp_season || 0);
+  const prevCfRank = getCodeforcesRank(state.user?.elo_rating || 1200, state.user?.rated_attempts_count ?? 0);
 
   const submitBtn = document.getElementById('submit-exam-btn');
   const paletteBtn = document.getElementById('palette-submit-btn');
@@ -216,6 +217,7 @@ async function submitExam(skipConfirm = false) {
       challengeRecorded: Boolean(res.challenge_recorded),
       challengeAlreadyScored: Boolean(res.challenge_already_scored),
       xpInfo: res.xp_info || { totalXp: 0, baseXp: 0, comboXp: 0, completionBonus: 0, perfectBonus: 0, reviewBonus: 0, maxCombo: 0, capped: false },
+      eloInfo: res.elo_info || { rated: false, before: 1200, after: 1200, delta: 0, maxRating: 1200, examRating: 1350, ratedCount: 0 },
       reviews: res.reviews || {},
     };
     persistActiveExam();
@@ -225,11 +227,15 @@ async function submitExam(skipConfirm = false) {
     await refreshData();
 
     const newTier = getTierByXp(state.user?.xp_season || 0);
+    const newCfRank = getCodeforcesRank(state.user?.elo_rating || 1200, state.user?.rated_attempts_count ?? 0);
     const xpGain = s.result.xpInfo.totalXp || 0;
+    const eloRes = s.result.eloInfo;
     if (res.shield_used) {
       showToast('🛡️ Đã tự động dùng 1 Khiên giữ chuỗi để bảo vệ streak của bạn!', 'info', 5200);
     }
-    if (newTier.id !== prevTier.id && newTier.minXp > prevTier.minXp) {
+    if (eloRes?.rated && !prevCfRank.isUnrated && newCfRank.min > prevCfRank.min) {
+      showToast(`RANK UP! Chúc mừng bạn vừa thăng hạng Codeforces: ${prevCfRank.name} → ${newCfRank.name} (${eloRes.after})!`, 'success', 6000);
+    } else if (newTier.id !== prevTier.id && newTier.minXp > prevTier.minXp) {
       showToast(`THĂNG HẠNG! Bạn vừa lên bậc ${newTier.emoji} ${newTier.name}!`, 'success', 5500);
     } else if (s.challenge_id) {
       if (s.result.challengeAlreadyScored) {
@@ -515,7 +521,7 @@ export function renderExamView() {
 }
 
 function renderExamResults(s) {
-  const { total, correctCount, wrongCount, skippedCount, score, durationSec, minutesSpent, isRanked, isInstant, anyRecentReveal, challengeAlreadyScored, xpInfo } = s.result;
+  const { total, correctCount, wrongCount, skippedCount, score, durationSec, minutesSpent, isRanked, isInstant, anyRecentReveal, challengeAlreadyScored, xpInfo, eloInfo } = s.result;
   const ringColor = score >= 8 ? '#059669' : score >= 5 ? '#D97706' : '#E11D48';
   const verdict = score >= 9 ? 'Xuất sắc! Phong độ đỉnh cao!'
     : score >= 8 ? 'Rất tốt! Tiếp tục giữ vững nhé!'
@@ -550,15 +556,20 @@ function renderExamResults(s) {
         <p class="text-secondary text-sm" style="margin:0 0 12px;">
           ${escapeHtml(s.title)} • Thời gian: <strong>${formatDuration(durationSec)}</strong>${minutesSpent > 0 ? ` (+${minutesSpent} phút học)` : ' (chưa đủ 1 phút)'}
         </p>
-        ${xpInfo ? `
+        ${(xpInfo || eloInfo?.rated) ? `
           <div class="xp-reward-strip mb-3">
-            <span class="xp-total-badge">+${xpInfo.totalXp} XP</span>
-            <span class="text-xs text-secondary">Cơ bản: +${xpInfo.baseXp}</span>
-            ${xpInfo.comboXp > 0 ? `<span class="text-xs fw-700 text-warning">🔥 Combo x${xpInfo.maxCombo}: +${xpInfo.comboXp}</span>` : ''}
-            ${xpInfo.completionBonus > 0 ? `<span class="text-xs fw-700 text-primary">Hoàn thành: +${xpInfo.completionBonus}</span>` : ''}
-            ${xpInfo.perfectBonus > 0 ? `<span class="text-xs fw-700 text-success">🎯 Điểm tuyệt đối: +${xpInfo.perfectBonus}</span>` : ''}
-            ${xpInfo.reviewBonus > 0 ? `<span class="text-xs fw-700 text-primary">🛡️ Sửa sai: +${xpInfo.reviewBonus}</span>` : ''}
-            ${xpInfo.capped ? `<span class="text-xs fw-700 text-danger">Đã chạm trần 500 XP/ngày</span>` : ''}
+            ${xpInfo ? `<span class="xp-total-badge">+${xpInfo.totalXp} XP</span>` : ''}
+            ${eloInfo?.rated ? (() => {
+              const d = Number(eloInfo.delta || 0);
+              const rk = getCodeforcesRank(eloInfo.after, Math.max(1, Number(eloInfo.ratedCount || 1)));
+              return `<span class="cf-rank-badge" style="color:${rk.color};">Elo: ${eloInfo.before} → ${eloInfo.after} (<span class="${d >= 0 ? 'cf-delta-pos' : 'cf-delta-neg'}">${d >= 0 ? '+' : ''}${d}</span>) • ${rk.short}</span>`;
+            })() : ''}
+            ${xpInfo ? `<span class="text-xs text-secondary">Cơ bản: +${xpInfo.baseXp}</span>` : ''}
+            ${xpInfo?.comboXp > 0 ? `<span class="text-xs fw-700 text-warning">🔥 Combo x${xpInfo.maxCombo}: +${xpInfo.comboXp}</span>` : ''}
+            ${xpInfo?.completionBonus > 0 ? `<span class="text-xs fw-700 text-primary">Hoàn thành: +${xpInfo.completionBonus}</span>` : ''}
+            ${xpInfo?.perfectBonus > 0 ? `<span class="text-xs fw-700 text-success">🎯 Điểm tuyệt đối: +${xpInfo.perfectBonus}</span>` : ''}
+            ${xpInfo?.reviewBonus > 0 ? `<span class="text-xs fw-700 text-primary">🛡️ Sửa sai: +${xpInfo.reviewBonus}</span>` : ''}
+            ${xpInfo?.capped ? `<span class="text-xs fw-700 text-danger">Đã chạm trần 500 XP/ngày</span>` : ''}
           </div>
         ` : ''}
         <div class="flex gap-2 flex-wrap">

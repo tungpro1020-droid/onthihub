@@ -1,5 +1,5 @@
 import { renderProgressRing, renderWeeklyBarChart } from '../charts.js';
-import { getTierByXp } from '../gamification.js';
+import { getCodeforcesRank, getTierByXp, renderCfHandle } from '../gamification.js';
 import { icon } from '../icons.js';
 import { escapeHtml } from '../math.js';
 import {
@@ -64,6 +64,7 @@ export function renderDashboardView() {
   const mastery = getSubjectMastery();
   const recentAttempts = state.attempts.slice(0, 5);
   const tier = getTierByXp(user?.xp_season || 0);
+  const cfRank = getCodeforcesRank(user?.elo_rating || 1200, user?.rated_attempts_count ?? 0);
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Chào buổi sáng' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
 
@@ -73,7 +74,7 @@ export function renderDashboardView() {
         <div class="text-xs fw-700" style="text-transform:uppercase;letter-spacing:0.08em;opacity:0.85;margin-bottom:6px;">
           ${escapeHtml(user?.role === 'admin' ? 'Quản trị viên' : (user?.grade_level || 'Học sinh'))} • ${escapeHtml(todayIsoDate().split('-').reverse().join('/'))}
         </div>
-        <h1 class="hero-greeting">${greet}, ${escapeHtml(user?.full_name || 'bạn')}!</h1>
+        <h1 class="hero-greeting">${greet}, ${user?.role === 'admin' ? escapeHtml(user?.full_name || 'bạn') : renderCfHandle(user?.full_name, user?.elo_rating || 1200, user?.rated_attempts_count ?? 0, 'cf-handle-hero')}!</h1>
         <p class="hero-desc">
           ${todayQ >= goal
             ? 'Tuyệt vời! Bạn đã hoàn thành mục tiêu hôm nay. Hãy ôn nhanh câu sai hoặc flashcard để ghi nhớ lâu hơn.'
@@ -81,7 +82,7 @@ export function renderDashboardView() {
         </p>
         <div class="flex gap-2 flex-wrap">
           <button class="btn hero-btn-white" data-go="practice">${icon('play', 16)} Luyện đề ngay</button>
-          <button class="btn hero-btn-glass" data-go="leaderboard">${icon('award', 16)} Bảng xếp hạng (${tier.emoji} ${tier.name})</button>
+          <button class="btn hero-btn-glass" data-go="leaderboard">${icon('award', 16)} ${cfRank.isUnrated ? `${tier.emoji} ${tier.name} (Unrated)` : `${cfRank.short} • ${Math.round(Number(user?.elo_rating || 1200))} Elo`}</button>
           ${wrongDue > 0
             ? `<button class="btn hero-btn-glass" data-go="wrong">${icon('wrong', 16)} Ôn ${wrongDue} câu sai</button>`
             : `<button class="btn hero-btn-glass" data-go="flashcards">${icon('cards', 16)} Mở Flashcard</button>`}

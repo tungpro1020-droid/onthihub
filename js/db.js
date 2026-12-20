@@ -348,6 +348,9 @@ export async function updateProfile(userId, patch) {
     if (patch.season_key !== undefined) allowed.season_key = String(patch.season_key);
     if (patch.best_combo !== undefined) allowed.best_combo = Math.max(0, Math.round(Number(patch.best_combo) || 0));
     if (patch.streak_shields !== undefined) allowed.streak_shields = Math.max(0, Math.min(MAX_STREAK_SHIELDS, Math.round(Number(patch.streak_shields) || 0)));
+    if (patch.elo_rating !== undefined) allowed.elo_rating = Math.max(0, Math.round(Number(patch.elo_rating) || 1200));
+    if (patch.elo_max !== undefined) allowed.elo_max = Math.max(0, Math.round(Number(patch.elo_max) || 1200));
+    if (patch.rated_attempts_count !== undefined) allowed.rated_attempts_count = Math.max(0, Math.round(Number(patch.rated_attempts_count) || 0));
   }
 
   if (mode === 'supabase') {
@@ -990,6 +993,9 @@ export async function getLeaderboard({ scope = 'season', subjectId = 'all', grad
       favorite_subject_id: u.favorite_subject_id || null,
       xp_total: Number(u.xp_total || 0),
       xp_season: u.season_key === sKey ? Number(u.xp_season || 0) : 0,
+      elo_rating: Number(u.elo_rating || 1200),
+      elo_max: Number(u.elo_max || u.elo_rating || 1200),
+      rated_attempts_count: Number(u.rated_attempts_count || 0),
       streak_count: Number(u.streak_count || 0),
       longest_streak: Number(u.longest_streak || 0),
       best_combo: Number(u.best_combo || 0),
@@ -1006,8 +1012,62 @@ export async function getLeaderboard({ scope = 'season', subjectId = 'all', grad
   });
 }
 
+export async function getUserRatingHistory(userId = null) {
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('get_user_rating_history', {
+      p_user_id: userId || null,
+    });
+    if (error) throw new Error(error.message);
+    return data || { profile: null, history: [] };
+  }
+
+  const db = await ensureLocalDb();
+  const targetId = userId || db.session_user_id;
+  const u = db.users.find((x) => x.id === targetId);
+  if (!u) return { profile: null, history: [] };
+  const hist = (db.rating_history || []).filter((r) => r.user_id === targetId);
+  return {
+    profile: {
+      user_id: u.id,
+      display_name: getPublicDisplayName(u),
+      avatar_color: u.avatar_color || '#4F46E5',
+      grade_level: u.grade_level || '',
+      elo_rating: Number(u.elo_rating || 1200),
+      elo_max: Number(u.elo_max || u.elo_rating || 1200),
+      rated_attempts_count: Number(u.rated_attempts_count || 0),
+      xp_total: Number(u.xp_total || 0),
+      xp_season: Number(u.xp_season || 0),
+    },
+    history: hist,
+  };
+}
+
+export async function getMyXpHistory(days = 30) {
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('get_my_xp_history', {
+      p_days: Math.min(90, Math.max(7, Number(days) || 30)),
+    });
+    if (error) throw new Error(error.message);
+    return Array.isArray(data) ? data : [];
+  }
+
+  const db = await ensureLocalDb();
+  const uidVal = db.session_user_id;
+  const out = [];
+  let running = 0;
+  for (let i = days - 1; i >= 0; i--) {
+    const d = daysAgoIso(i);
+    const val = Number(db._dailyXp?.[`${uidVal}|${d}`]?.xp_earned || 0);
+    running += val;
+    out.push({ date: d, xp_day: val, xp_total: running });
+  }
+  return out;
+}
+
 export async function getChallengesWithEntries() {
   if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('get_challenges_with_ratings');
+    if (!error && Array.isArray(data)) return data;
     const [chR, enR] = await Promise.all([
       supabaseClient.from('challenges').select('*').eq('is_active', true).order('created_at', { ascending: false }),
       supabaseClient.from('challenge_entries').select('*').order('score', { ascending: false }).order('duration_seconds', { ascending: true }),

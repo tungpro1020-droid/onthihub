@@ -5,7 +5,7 @@ import {
   SANTA_HAT_SVG,
 } from './atmosphere.js';
 import * as db from '../db.js';
-import { getTierByXp } from '../gamification.js';
+import { getTierByXp, renderCfHandle } from '../gamification.js';
 import { icon } from '../icons.js';
 import { escapeHtml } from '../math.js';
 import {
@@ -90,7 +90,7 @@ export function renderShell(innerHtml) {
               ${escapeHtml(getInitials(user?.full_name))}
             </div>
             <div class="user-info">
-              <div class="user-name">${escapeHtml(user?.full_name || 'Học sinh')}</div>
+              <div class="user-name">${isAdmin ? escapeHtml(user?.full_name || 'Admin') : renderCfHandle(user?.full_name, user?.elo_rating || 1200, user?.rated_attempts_count ?? 0)}</div>
               <div class="user-role">${isAdmin ? 'Quản trị viên' : escapeHtml(user?.grade_level || 'Học sinh')}</div>
             </div>
             <button class="btn-icon" id="logout-btn" title="Đăng xuất" aria-label="Đăng xuất">
