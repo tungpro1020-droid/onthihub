@@ -1,0 +1,168 @@
+/**
+ * Reactive state store + hash router helpers for ÔnThiHub
+ */
+import * as db from './db.js';
+import { todayIsoDate } from './utils.js';
+
+const THEME_KEY = 'onthihub_theme';
+const SESSION_EXAM_KEY = 'onthihub_active_exam_v1';
+
+export const state = {
+  user: null,
+  backendMode: 'demo',
+  theme: 'light',
+  route: 'dashboard',
+  routeParam: '',
+  subjects: [],
+  topics: [],
+  exams: [],
+  questions: [],
+  decks: [],
+  flashcards: [],
+  attempts: [],
+  wrongAnswers: [],
+  bookmarks: [],
+  flashcardProgress: [],
+  studySessions: [],
+  userCount: 0,
+  activeExam: null, // { mode, title, exam_id, subject_id, questions, answers, flags, currentIndex, durationSeconds, remainingSeconds, instantFeedback, startedAt, submitted, result }
+  activeDeckId: null,
+  loading: true,
+};
+
+let renderListener = null;
+
+export function onStateRender(fn) {
+  renderListener = fn;
+}
+
+export function triggerRender() {
+  if (typeof renderListener === 'function') renderListener();
+}
+
+export function initTheme() {
+  const saved = localStorage.getItem(THEME_KEY);
+  const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  state.theme = saved || (prefersDark ? 'dark' : 'light');
+  document.documentElement.setAttribute('data-theme', state.theme);
+}
+
+export function toggleTheme() {
+  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+  localStorage.setItem(THEME_KEY, state.theme);
+  document.documentElement.setAttribute('data-theme', state.theme);
+  triggerRender();
+}
+
+export async function refreshData() {
+  if (!state.user) return;
+  const freshUser = await db.getCurrentUser();
+  if (freshUser) state.user = freshUser;
+  const data = await db.loadAllData(state.user);
+  state.subjects = data.subjects;
+  state.topics = data.topics;
+  state.exams = data.exams;
+  state.questions = data.questions;
+  state.decks = data.decks;
+  state.flashcards = data.flashcards;
+  state.attempts = data.attempts;
+  state.wrongAnswers = data.wrongAnswers;
+  state.bookmarks = data.bookmarks;
+  state.flashcardProgress = data.flashcardProgress;
+  state.studySessions = data.studySessions;
+  state.userCount = data.userCount || 0;
+}
+
+export function navigate(routePath) {
+  const target = routePath.startsWith('#/') ? routePath : `#/${routePath.replace(/^\/+/, '')}`;
+  if (window.location.hash === target) {
+    parseHashRoute();
+    triggerRender();
+  } else {
+    window.location.hash = target;
+  }
+}
+
+export function parseHashRoute() {
+  const raw = (window.location.hash || '').replace(/^#\/?/, '').trim();
+  if (!raw) {
+    state.route = state.user ? 'dashboard' : 'auth';
+    state.routeParam = '';
+    return;
+  }
+  const [first, ...rest] = raw.split('/');
+  state.route = first || 'dashboard';
+  state.routeParam = decodeURIComponent(rest.join('/'));
+}
+
+export function persistActiveExam() {
+  if (!state.activeExam) {
+    sessionStorage.removeItem(SESSION_EXAM_KEY);
+    return;
+  }
+  try {
+    sessionStorage.setItem(SESSION_EXAM_KEY, JSON.stringify(state.activeExam));
+  } catch {
+    // ignore storage limits
+  }
+}
+
+export function restoreActiveExam() {
+  try {
+    const raw = sessionStorage.getItem(SESSION_EXAM_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
+        state.activeExam = parsed;
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function getSubjectById(id) {
+  return state.subjects.find((s) => s.id === id) || null;
+}
+
+export function getTopicById(id) {
+  return state.topics.find((t) => t.id === id) || null;
+}
+
+export function getQuestionById(id) {
+  return state.questions.find((q) => q.id === id) || null;
+}
+
+export function isBookmarked(questionId) {
+  return state.bookmarks.some((b) => b.question_id === questionId);
+}
+
+export function getDueWrongCount() {
+  return state.wrongAnswers.filter((w) => !w.mastered && getQuestionById(w.question_id)).length;
+}
+
+export function getDueFlashcardsCount() {
+  const now = Date.now();
+  let count = 0;
+  for (const card of state.flashcards) {
+    const prog = state.flashcardProgress.find((p) => p.card_id === card.id);
+    if (!prog || new Date(prog.due_at).getTime() <= now) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function getTodayQuestionsDone() {
+  const today = todayIsoDate();
+  return state.studySessions
+    .filter((s) => s.study_date === today)
+    .reduce((acc, s) => acc + (Number(s.questions_done) || 0), 0);
+}
+
+export function getTodayMinutesSpent() {
+  const today = todayIsoDate();
+  return state.studySessions
+    .filter((s) => s.study_date === today)
+    .reduce((acc, s) => acc + (Number(s.minutes_spent) || 0), 0);
+}

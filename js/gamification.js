@@ -1,0 +1,278 @@
+/**
+ * Gamification engine for ÔnThiHub:
+ * - Monthly Season Tiers (Đồng -> Cao Thủ)
+ * - XP & Combo rewards
+ * - Streak Shield economy
+ * - Leaderboard categories & Top 3 special titles
+ */
+
+export const SHIELD_COST_XP = 150;
+export const MAX_STREAK_SHIELDS = 3;
+
+export const TIERS = [
+  { id: 'bronze', name: 'Đồng', minXp: 0, color: '#B45309', bg: '#FEF3C7', emoji: '🥉' },
+  { id: 'silver', name: 'Bạc', minXp: 300, color: '#475569', bg: '#E2E8F0', emoji: '🥈' },
+  { id: 'gold', name: 'Vàng', minXp: 800, color: '#CA8A04', bg: '#FEF9C3', emoji: '🥇' },
+  { id: 'platinum', name: 'Bạch Kim', minXp: 1500, color: '#0284C7', bg: '#E0F2FE', emoji: '💠' },
+  { id: 'diamond', name: 'Kim Cương', minXp: 2500, color: '#7C3AED', bg: '#EDE9FE', emoji: '💎' },
+  { id: 'master', name: 'Cao Thủ', minXp: 4000, color: '#E11D48', bg: '#FFE4E6', emoji: '👑' },
+];
+
+export const LEADERBOARD_CATEGORIES = [
+  {
+    id: 'overall',
+    label: 'Tổng hợp XP',
+    shortLabel: 'Tổng hợp',
+    icon: 'award',
+    desc: 'Xếp hạng theo điểm XP (mùa giải reset mỗi tháng để ai cũng có cơ hội leo top).',
+    titles: ['Quán Quân Mùa', 'Á Quân Mùa', 'Hạng Ba Mùa'],
+    sortKey: 'xp_value',
+    metricLabel: 'XP',
+  },
+  {
+    id: 'time',
+    label: 'Giờ học',
+    shortLabel: 'Giờ học',
+    icon: 'clock',
+    desc: 'Tôn vinh những bạn dành thời gian ôn tập & Pomodoro bền bỉ nhất.',
+    titles: ['Ong Chăm Chỉ', 'Bền Bỉ Vàng', 'Kiên Trì Bạc'],
+    sortKey: 'total_minutes',
+    metricLabel: 'phút',
+  },
+  {
+    id: 'volume',
+    label: 'Số bài đã làm',
+    shortLabel: 'Số bài',
+    icon: 'fileText',
+    desc: 'Tổng số lượt đề đã hoàn thành và số câu hỏi đã chinh phục.',
+    titles: ['Thần Tốc', 'Máy Giải Đề', 'Tiên Phong'],
+    sortKey: 'attempts_score',
+    metricLabel: 'bài',
+  },
+  {
+    id: 'accuracy',
+    label: 'Điểm trung bình',
+    shortLabel: 'Điểm TB',
+    icon: 'target',
+    desc: 'Xếp hạng độ chuẩn xác (ưu tiên bạn hoàn thành từ 2 bài trở lên).',
+    titles: ['Bất Bại', 'Chuẩn Xác', 'Sắc Bén'],
+    sortKey: 'avg_score',
+    metricLabel: '/10',
+  },
+  {
+    id: 'improved',
+    label: 'Tiến bộ nhất tuần',
+    shortLabel: 'Tiến bộ',
+    icon: 'sparkles',
+    desc: 'Vinh danh bạn tăng điểm TB mạnh nhất so với giai đoạn trước — không chỉ tôn vinh người giỏi nhất!',
+    titles: ['Sao Đang Lên', 'Bứt Phá', 'Nỗ Lực Vàng'],
+    sortKey: 'improvement_delta',
+    metricLabel: 'điểm',
+  },
+  {
+    id: 'wrong_slayer',
+    label: 'Diệt câu sai',
+    shortLabel: 'Sửa sai',
+    icon: 'refresh',
+    desc: 'Chiến thần biến lỗi sai thành kiến thức vững vàng trong Sổ tay câu sai.',
+    titles: ['Chiến Thần Sửa Sai', 'Kiên Cường', 'Vững Vàng'],
+    sortKey: 'wrong_mastered',
+    metricLabel: 'câu',
+  },
+  {
+    id: 'streak',
+    label: 'Chuỗi & Combo',
+    shortLabel: 'Chuỗi',
+    icon: 'flame',
+    desc: 'Giữ lửa học tập mỗi ngày và đạt mạch trả lời đúng liên tiếp dài nhất.',
+    titles: ['Ngọn Lửa Bất Diệt', 'Giữ Nhịp Đỉnh', 'Chuyên Cần'],
+    sortKey: 'streak_power',
+    metricLabel: 'ngày',
+  },
+  {
+    id: 'flashcards',
+    label: 'Flashcard',
+    shortLabel: 'Thẻ nhớ',
+    icon: 'cards',
+    desc: 'Bậc thầy ghi nhớ công thức & từ vựng bằng thuật toán SM-2.',
+    titles: ['Siêu Trí Nhớ', 'Bậc Thầy Thẻ', 'Ghi Nhớ Nhanh'],
+    sortKey: 'cards_done',
+    metricLabel: 'thẻ',
+  },
+];
+
+export function currentSeasonKey(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+export function formatSeasonLabel(key = currentSeasonKey()) {
+  const [y, m] = String(key).split('-');
+  return `Mùa Tháng ${Number(m)}/${y}`;
+}
+
+export function daysLeftInSeason() {
+  const now = new Date();
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+  return Math.max(0, Math.ceil((end.getTime() - now.getTime()) / 86400000));
+}
+
+export function getTierByXp(xp) {
+  const val = Math.max(0, Number(xp) || 0);
+  let cur = TIERS[0];
+  let next = null;
+  for (let i = 0; i < TIERS.length; i++) {
+    if (val >= TIERS[i].minXp) {
+      cur = TIERS[i];
+      next = TIERS[i + 1] || null;
+    }
+  }
+  const progressPct = next
+    ? Math.min(100, Math.max(0, Math.round(((val - cur.minXp) / (next.minXp - cur.minXp)) * 100)))
+    : 100;
+  const needed = next ? Math.max(0, next.minXp - val) : 0;
+  return { ...cur, next, progressPct, needed };
+}
+
+export function getPublicDisplayName(profile) {
+  if (!profile) return 'Học sinh';
+  if (profile.use_nickname && profile.nickname && profile.nickname.trim()) {
+    return profile.nickname.trim();
+  }
+  return profile.full_name || 'Học sinh';
+}
+
+export function formatStudyHours(totalMinutes) {
+  const mins = Math.max(0, Math.round(Number(totalMinutes) || 0));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h === 0) return `${m} phút`;
+  if (m === 0) return `${h} giờ`;
+  return `${h}g ${m}p`;
+}
+
+export function calculateQuestionXp(question, isCorrect, currentCombo = 0) {
+  if (!isCorrect) return 2;
+  const base = question?.difficulty === 'hard' ? 15 : question?.difficulty === 'easy' ? 8 : 10;
+  const comboBonus = currentCombo >= 10 ? 15 : currentCombo >= 5 ? 10 : currentCombo >= 3 ? 5 : 0;
+  return base + comboBonus;
+}
+
+export function calculateAttemptXpBreakdown(questions, answers, mode = 'exam') {
+  let baseXp = 0;
+  let comboXp = 0;
+  let correctCount = 0;
+  let curCombo = 0;
+  let maxCombo = 0;
+
+  for (const q of questions || []) {
+    const a = answers?.[q.id];
+    const has = a !== undefined && a !== null && String(a).trim() !== '';
+    let ok = false;
+    if (has) {
+      if (q.type === 'mcq') ok = String(a).trim() === String(q.correct_answer).trim();
+      else if (q.type === 'tf') ok = String(a).trim().toLowerCase() === String(q.correct_answer).trim().toLowerCase();
+      else {
+        const norm = (v) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, '').replace(/,/g, '.');
+        ok = String(q.correct_answer || '').split('|').map(norm).filter(Boolean).includes(norm(a));
+      }
+    }
+    if (ok) {
+      correctCount += 1;
+      curCombo += 1;
+      if (curCombo > maxCombo) maxCombo = curCombo;
+      const b = q.difficulty === 'hard' ? 15 : q.difficulty === 'easy' ? 8 : 10;
+      const cb = curCombo >= 10 ? 15 : curCombo >= 5 ? 10 : curCombo >= 3 ? 5 : 0;
+      baseXp += b;
+      comboXp += cb;
+    } else {
+      curCombo = 0;
+      baseXp += 2;
+    }
+  }
+
+  const completionBonus = questions?.length ? 25 : 0;
+  const perfectBonus = questions?.length >= 3 && correctCount === questions.length ? 40 : 0;
+  const reviewBonus = mode === 'wrong_review' ? correctCount * 10 : 0;
+  const totalXp = baseXp + comboXp + completionBonus + perfectBonus + reviewBonus;
+
+  return { baseXp, comboXp, completionBonus, perfectBonus, reviewBonus, totalXp, maxCombo };
+}
+
+export function generateChallengeCode(subjectCode = 'THI') {
+  const prefix = String(subjectCode || 'THI').replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 4) || 'THI';
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let rand = '';
+  for (let i = 0; i < 4; i++) {
+    rand += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `${prefix}-${rand}`;
+}
+
+export function getCategoryMetricDisplay(categoryId, row) {
+  switch (categoryId) {
+    case 'overall':
+      return { main: `${Number(row.xp_value || 0).toLocaleString('vi-VN')} XP`, sub: `Mùa ${formatSeasonLabel()}` };
+    case 'time':
+      return { main: formatStudyHours(row.total_minutes), sub: `${row.questions_done || 0} câu đã làm` };
+    case 'volume':
+      return { main: `${row.attempts_count || 0} bài`, sub: `${row.questions_done || 0} câu hỏi` };
+    case 'accuracy':
+      return {
+        main: row.attempts_count > 0 ? `${Number(row.avg_score || 0).toFixed(2)}` : '—',
+        sub: row.attempts_count >= 2 ? `${row.attempts_count} bài đã chấm` : `${row.attempts_count} bài (ưu tiên ≥2)`,
+      };
+    case 'improved': {
+      const d = Number(row.improvement_delta || 0);
+      return {
+        main: `${d >= 0 ? '+' : ''}${d.toFixed(2)} đ`,
+        sub: 'So với giai đoạn trước',
+      };
+    }
+    case 'wrong_slayer':
+      return { main: `${row.wrong_mastered || 0} câu`, sub: 'Đã khắc phục xong' };
+    case 'streak':
+      return { main: `${row.streak_count || 0} ngày`, sub: `Combo max: x${row.best_combo || 0}` };
+    case 'flashcards':
+      return { main: `${row.cards_done || 0} thẻ`, sub: `Lặp lại ngắt quãng` };
+    default:
+      return { main: `${row.xp_value || 0}`, sub: '' };
+  }
+}
+
+export function sortRowsByCategory(rows, categoryId, scope = 'season') {
+  const enriched = rows.map((r) => ({
+    ...r,
+    xp_value: scope === 'all' ? Number(r.xp_total || 0) : Number(r.xp_season || 0),
+    attempts_score: Number(r.attempts_count || 0) * 1000 + Number(r.questions_done || 0),
+    streak_power: Number(r.streak_count || 0) * 100 + Number(r.best_combo || 0),
+  }));
+
+  enriched.sort((a, b) => {
+    if (categoryId === 'accuracy') {
+      const aQual = (a.attempts_count || 0) >= 2 ? 1 : 0;
+      const bQual = (b.attempts_count || 0) >= 2 ? 1 : 0;
+      if (aQual !== bQual) return bQual - aQual;
+      if (Number(b.avg_score || 0) !== Number(a.avg_score || 0)) {
+        return Number(b.avg_score || 0) - Number(a.avg_score || 0);
+      }
+      return (b.attempts_count || 0) - (a.attempts_count || 0);
+    }
+    const keyMap = {
+      overall: 'xp_value',
+      time: 'total_minutes',
+      volume: 'attempts_score',
+      improved: 'improvement_delta',
+      wrong_slayer: 'wrong_mastered',
+      streak: 'streak_power',
+      flashcards: 'cards_done',
+    };
+    const key = keyMap[categoryId] || 'xp_value';
+    const diff = Number(b[key] || 0) - Number(a[key] || 0);
+    if (diff !== 0) return diff;
+    return Number(b.xp_total || 0) - Number(a.xp_total || 0);
+  });
+
+  return enriched;
+}

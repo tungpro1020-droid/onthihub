@@ -1,0 +1,354 @@
+import { icon } from '../icons.js';
+import { escapeHtml } from '../math.js';
+import { getSubjectById, state, triggerRender } from '../store.js';
+import { showToast } from '../toast.js';
+import { difficultyLabel, shuffle } from '../utils.js';
+import { startExamSession } from './exam.js';
+
+let practiceTab = 'exams'; // 'exams' | 'topics'
+let examSubjectFilter = 'all';
+let examSearch = '';
+
+// Topic builder state
+let topicSubjectId = 'toan';
+let selectedTopicIds = new Set();
+let topicDifficulty = 'all';
+let topicCount = 10;
+let topicShuffle = true;
+let topicInstantFeedback = true;
+let topicTimed = false;
+
+export function renderPracticeView() {
+  if (!state.subjects.some((s) => s.id === topicSubjectId) && state.subjects[0]) {
+    topicSubjectId = state.subjects[0].id;
+  }
+
+  const publishedExams = state.exams.filter((e) => e.is_published !== false || state.user?.role === 'admin');
+  const filteredExams = publishedExams.filter((e) => {
+    if (examSubjectFilter !== 'all' && e.subject_id !== examSubjectFilter) return false;
+    if (examSearch && !e.title.toLowerCase().includes(examSearch.toLowerCase()) && !(e.description || '').toLowerCase().includes(examSearch.toLowerCase())) {
+      return false;
+    }
+    return true;
+  });
+
+  const subjectTopics = state.topics.filter((t) => t.subject_id === topicSubjectId);
+  const matchingPool = state.questions.filter((q) => {
+    if (q.is_published === false && state.user?.role !== 'admin') return false;
+    if (q.subject_id !== topicSubjectId) return false;
+    if (selectedTopicIds.size > 0 && !selectedTopicIds.has(q.topic_id)) return false;
+    if (topicDifficulty !== 'all' && q.difficulty !== topicDifficulty) return false;
+    return true;
+  });
+
+  const bookmarkedCount = state.bookmarks.filter((b) => state.questions.some((q) => q.id === b.question_id)).length;
+
+  return `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Luyện đề & Giải theo dạng</h1>
+        <p class="page-subtitle">Chọn chế độ thi thử nguyên đề tính giờ hoặc lọc chính xác từng chuyên đề cần củng cố.</p>
+      </div>
+      <div class="flex gap-2 items-center flex-wrap">
+        ${bookmarkedCount > 0 ? `
+          <button class="btn btn-secondary btn-sm" id="practice-bookmarks-btn">
+            ${icon('bookmark', 15)} Ôn ${bookmarkedCount} câu đã đánh dấu
+          </button>
+        ` : ''}
+        <div class="tabs">
+          <button class="tab-btn ${practiceTab === 'exams' ? 'active' : ''}" data-practice-tab="exams">
+            ${icon('fileText', 16)} Giải nguyên đề
+          </button>
+          <button class="tab-btn ${practiceTab === 'topics' ? 'active' : ''}" data-practice-tab="topics">
+            ${icon('layers', 16)} Giải theo dạng
+          </button>
+        </div>
+      </div>
+    </div>
+
+    ${practiceTab === 'exams' ? `
+      <div class="flex items-center justify-between gap-3 flex-wrap mb-4">
+        <div class="filter-pills">
+          <button class="filter-pill ${examSubjectFilter === 'all' ? 'active' : ''}" data-sub-filter="all">Tất cả môn</button>
+          ${state.subjects.map((s) => `
+            <button class="filter-pill ${examSubjectFilter === s.id ? 'active' : ''}" data-sub-filter="${escapeHtml(s.id)}">
+              ${escapeHtml(s.name)}
+            </button>
+          `).join('')}
+        </div>
+        <div style="position:relative;min-width:230px;flex:0 1 290px;">
+          <input class="input" id="exam-search-input" value="${escapeHtml(examSearch)}" placeholder="Tìm tên đề thi..." style="padding-left:36px;" />
+          <span style="position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--text-subtle);pointer-events:none;">${icon('search', 16)}</span>
+        </div>
+      </div>
+
+      ${filteredExams.length === 0 ? `
+        <div class="card empty-state">
+          <div class="empty-icon">${icon('fileText', 24)}</div>
+          <p class="empty-title">Chưa có đề thi phù hợp</p>
+          <p class="empty-desc">Thử đổi bộ lọc môn học hoặc vào Trang Admin để thêm đề thi mới.</p>
+        </div>
+      ` : `
+        <div class="grid grid-3">
+          ${filteredExams.map((exam) => {
+            const sub = getSubjectById(exam.subject_id);
+            const qCount = state.questions.filter((q) => q.exam_id === exam.id).length;
+            const diff = difficultyLabel(exam.difficulty);
+            const myAttempts = state.attempts.filter((a) => a.exam_id === exam.id);
+            const bestScore = myAttempts.length ? Math.max(...myAttempts.map((a) => Number(a.score || 0))) : null;
+            return `
+              <div class="card card-hover exam-card">
+                <div class="exam-card-top">
+                  <span class="exam-subject-chip" style="background:${escapeHtml(sub?.color || '#4F46E5')}1A;color:${escapeHtml(sub?.color || '#4F46E5')};">
+                    ${icon(sub?.icon || 'book', 13)}
+                    ${escapeHtml(sub?.name || 'Đa môn')}
+                  </span>
+                  <span class="badge ${diff.cls}">${diff.label}</span>
+                </div>
+
+                <div>
+                  <h3 class="exam-card-title">${escapeHtml(exam.title)}</h3>
+                  <p class="exam-card-desc mt-2">${escapeHtml(exam.description || 'Đề luyện tập kèm đáp án và lời giải chi tiết.')}</p>
+                </div>
+
+                <div class="exam-meta">
+                  <span>${icon('fileText', 14)} ${qCount} câu</span>
+                  <span>${icon('clock', 14)} ${exam.duration_minutes} phút</span>
+                  <span>${escapeHtml(exam.grade_level || '')}</span>
+                  ${bestScore !== null ? `<span class="badge badge-success">Cao nhất: ${bestScore.toFixed(1)}</span>` : ''}
+                  ${exam.is_published === false ? `<span class="badge badge-warning">Nháp</span>` : ''}
+                </div>
+
+                <div class="flex gap-2 mt-2">
+                  <button class="btn btn-primary w-full" data-start-exam="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''}>
+                    ${icon('play', 15)} ${myAttempts.length ? 'Làm lại đề' : 'Bắt đầu thi'}
+                  </button>
+                  <button class="btn btn-secondary" title="Luyện tập xem giải ngay" data-practice-exam="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''}>
+                    ${icon('lightbulb', 16)}
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    ` : `
+      <div class="card mb-4">
+        <div class="mb-3">
+          <div class="field-label mb-2">1. Chọn môn học</div>
+          <div class="filter-pills">
+            ${state.subjects.map((s) => `
+              <button class="filter-pill ${topicSubjectId === s.id ? 'active' : ''}" data-topic-subject="${escapeHtml(s.id)}">
+                ${escapeHtml(s.name)}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="mb-4">
+          <div class="flex items-center justify-between mb-2">
+            <span class="field-label">2. Chọn chuyên đề / dạng bài (bỏ trống = chọn tất cả)</span>
+            ${selectedTopicIds.size > 0 ? `<button class="text-xs text-primary fw-600" id="clear-topics-btn">Bỏ chọn (${selectedTopicIds.size})</button>` : ''}
+          </div>
+          ${subjectTopics.length === 0 ? `
+            <p class="text-sm text-muted">Môn này chưa có chuyên đề nào. Bạn vẫn có thể luyện toàn bộ câu hỏi của môn.</p>
+          ` : `
+            <div class="topic-chip-grid">
+              ${subjectTopics.map((t) => {
+                const count = state.questions.filter((q) => q.topic_id === t.id).length;
+                const sel = selectedTopicIds.has(t.id);
+                return `
+                  <button class="topic-chip ${sel ? 'selected' : ''}" data-topic-toggle="${escapeHtml(t.id)}">
+                    <div class="topic-check">${sel ? icon('check', 12) : ''}</div>
+                    <div style="min-width:0;">
+                      <div class="fw-700 text-sm">${escapeHtml(t.name)}</div>
+                      <div class="text-xs text-muted">${count} câu hỏi</div>
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+
+        <div class="grid grid-3 mb-4">
+          <div class="field">
+            <label class="field-label" for="topic-diff-select">3. Độ khó</label>
+            <select id="topic-diff-select" class="select">
+              <option value="all" ${topicDifficulty === 'all' ? 'selected' : ''}>Tất cả mức độ</option>
+              <option value="easy" ${topicDifficulty === 'easy' ? 'selected' : ''}>Dễ (Nhận biết)</option>
+              <option value="medium" ${topicDifficulty === 'medium' ? 'selected' : ''}>Trung bình (Thông hiểu)</option>
+              <option value="hard" ${topicDifficulty === 'hard' ? 'selected' : ''}>Khó (Vận dụng)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="topic-count-select">4. Số lượng câu</label>
+            <select id="topic-count-select" class="select">
+              ${[5, 10, 15, 20, 30, 50].map((n) => `<option value="${n}" ${topicCount === n ? 'selected' : ''}>${n} câu</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <span class="field-label">5. Chế độ làm bài</span>
+            <select id="topic-mode-select" class="select">
+              <option value="instant" ${topicInstantFeedback ? 'selected' : ''}>Luyện tập — Xem đáp án & lời giải ngay</option>
+              <option value="exam" ${!topicInstantFeedback ? 'selected' : ''}>Tự kiểm tra — Chấm điểm sau khi nộp</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-3 flex-wrap pt-2" style="border-top:1px solid var(--border);padding-top:16px;">
+          <div class="flex items-center gap-4 flex-wrap text-sm">
+            <label class="flex items-center gap-2" style="cursor:pointer;">
+              <input type="checkbox" id="topic-shuffle-chk" ${topicShuffle ? 'checked' : ''} />
+              <span>Trộn thứ tự câu hỏi</span>
+            </label>
+            <label class="flex items-center gap-2" style="cursor:pointer;">
+              <input type="checkbox" id="topic-timed-chk" ${topicTimed ? 'checked' : ''} />
+              <span>Giới hạn thời gian (1.5 phút/câu)</span>
+            </label>
+            <span class="badge ${matchingPool.length > 0 ? 'badge-primary' : 'badge-danger'}">
+              Có ${matchingPool.length} câu phù hợp
+            </span>
+          </div>
+
+          <button class="btn btn-primary btn-lg" id="start-topic-btn" ${matchingPool.length === 0 ? 'disabled' : ''}>
+            ${icon('play', 16)} Bắt đầu luyện (${Math.min(topicCount, matchingPool.length)} câu)
+          </button>
+        </div>
+      </div>
+    `}
+  `;
+}
+
+export function bindPracticeEvents() {
+  document.querySelectorAll('[data-practice-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      practiceTab = btn.dataset.practiceTab;
+      triggerRender();
+    });
+  });
+
+  document.querySelectorAll('[data-sub-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      examSubjectFilter = btn.dataset.subFilter;
+      triggerRender();
+    });
+  });
+
+  document.getElementById('exam-search-input')?.addEventListener('input', (e) => {
+    examSearch = e.target.value;
+    const cursorPos = e.target.selectionStart;
+    triggerRender();
+    const inp = document.getElementById('exam-search-input');
+    if (inp) {
+      inp.focus();
+      inp.setSelectionRange(cursorPos, cursorPos);
+    }
+  });
+
+  const launchExam = (examId, instantFeedback) => {
+    const exam = state.exams.find((e) => e.id === examId);
+    if (!exam) return;
+    const qs = state.questions.filter((q) => q.exam_id === exam.id).sort((a, b) => (a.question_order || 0) - (b.question_order || 0));
+    if (!qs.length) {
+      showToast('Đề thi này chưa có câu hỏi nào.', 'warning');
+      return;
+    }
+    startExamSession({
+      mode: 'exam',
+      exam_id: exam.id,
+      subject_id: exam.subject_id,
+      title: instantFeedback ? `[Luyện tập] ${exam.title}` : exam.title,
+      questions: qs,
+      durationSeconds: instantFeedback ? 0 : exam.duration_minutes * 60,
+      instantFeedback,
+    });
+  };
+
+  document.querySelectorAll('[data-start-exam]').forEach((btn) => {
+    btn.addEventListener('click', () => launchExam(btn.dataset.startExam, false));
+  });
+  document.querySelectorAll('[data-practice-exam]').forEach((btn) => {
+    btn.addEventListener('click', () => launchExam(btn.dataset.practiceExam, true));
+  });
+
+  document.getElementById('practice-bookmarks-btn')?.addEventListener('click', () => {
+    const bmIds = new Set(state.bookmarks.map((b) => b.question_id));
+    const qs = state.questions.filter((q) => bmIds.has(q.id));
+    if (!qs.length) return;
+    startExamSession({
+      mode: 'bookmarks',
+      exam_id: null,
+      subject_id: null,
+      title: 'Ôn tập câu hỏi đã đánh dấu',
+      questions: qs,
+      durationSeconds: 0,
+      instantFeedback: true,
+    });
+  });
+
+  // Topic builder bindings
+  document.querySelectorAll('[data-topic-subject]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      topicSubjectId = btn.dataset.topicSubject;
+      selectedTopicIds.clear();
+      triggerRender();
+    });
+  });
+  document.querySelectorAll('[data-topic-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.topicToggle;
+      if (selectedTopicIds.has(id)) selectedTopicIds.delete(id);
+      else selectedTopicIds.add(id);
+      triggerRender();
+    });
+  });
+  document.getElementById('clear-topics-btn')?.addEventListener('click', () => {
+    selectedTopicIds.clear();
+    triggerRender();
+  });
+  document.getElementById('topic-diff-select')?.addEventListener('change', (e) => {
+    topicDifficulty = e.target.value;
+    triggerRender();
+  });
+  document.getElementById('topic-count-select')?.addEventListener('change', (e) => {
+    topicCount = Number(e.target.value) || 10;
+    triggerRender();
+  });
+  document.getElementById('topic-mode-select')?.addEventListener('change', (e) => {
+    topicInstantFeedback = e.target.value === 'instant';
+    triggerRender();
+  });
+  document.getElementById('topic-shuffle-chk')?.addEventListener('change', (e) => {
+    topicShuffle = e.target.checked;
+  });
+  document.getElementById('topic-timed-chk')?.addEventListener('change', (e) => {
+    topicTimed = e.target.checked;
+  });
+  document.getElementById('start-topic-btn')?.addEventListener('click', () => {
+    let pool = state.questions.filter((q) => {
+      if (q.is_published === false && state.user?.role !== 'admin') return false;
+      if (q.subject_id !== topicSubjectId) return false;
+      if (selectedTopicIds.size > 0 && !selectedTopicIds.has(q.topic_id)) return false;
+      if (topicDifficulty !== 'all' && q.difficulty !== topicDifficulty) return false;
+      return true;
+    });
+    if (!pool.length) {
+      showToast('Không có câu hỏi nào phù hợp bộ lọc.', 'warning');
+      return;
+    }
+    if (topicShuffle) pool = shuffle(pool);
+    const chosen = pool.slice(0, Math.min(topicCount, pool.length));
+    const sub = getSubjectById(topicSubjectId);
+    const topicLabel = selectedTopicIds.size > 0 ? `${selectedTopicIds.size} chuyên đề` : 'Tổng hợp dạng bài';
+    startExamSession({
+      mode: 'topic',
+      exam_id: null,
+      subject_id: topicSubjectId,
+      title: `Luyện theo dạng: ${sub?.name || ''} (${topicLabel})`,
+      questions: chosen,
+      durationSeconds: topicTimed ? Math.round(chosen.length * 90) : 0,
+      instantFeedback: topicInstantFeedback,
+    });
+  });
+}

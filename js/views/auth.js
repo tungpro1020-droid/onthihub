@@ -1,0 +1,243 @@
+import { APP_CONFIG } from '../config.js';
+import * as db from '../db.js';
+import { icon } from '../icons.js';
+import { escapeHtml } from '../math.js';
+import { navigate, refreshData, state, toggleTheme, triggerRender } from '../store.js';
+import { showToast } from '../toast.js';
+
+let authTab = 'login'; // 'login' | 'register' | 'forgot'
+let busy = false;
+let errorMsg = '';
+let infoMsg = '';
+
+export function renderAuthView() {
+  const showDemo = APP_CONFIG.SHOW_DEMO_CREDENTIALS && state.backendMode === 'demo';
+
+  return `
+    <div class="auth-page">
+      <section class="auth-hero">
+        <div class="auth-hero-brand">
+          <div class="brand-mark">${icon('grad', 22)}</div>
+          <div>
+            <div class="brand-name" style="font-size:20px;">ÔnThiHub</div>
+            <div class="brand-tag">Nền tảng ôn thi đa môn</div>
+          </div>
+        </div>
+
+        <div class="auth-hero-content">
+          <div class="auth-eyebrow">${icon('sparkles', 14)} Hỗ trợ công thức Toán - Lý - Hóa (LaTeX)</div>
+          <h1 class="auth-hero-title">
+            Ôn thi hiệu quả hơn, <span class="gradient-text">bứt phá điểm số</span> mỗi ngày.
+          </h1>
+          <p class="auth-hero-desc">
+            Luyện đề thi nguyên đề hoặc theo từng dạng bài, tự động lưu lại câu sai để ôn lặp, học Flashcard thông minh theo thuật toán SM-2 và theo dõi tiến độ trực quan.
+          </p>
+
+          <div class="auth-features">
+            <div class="auth-feature-item">
+              <div class="auth-feature-icon" style="background:var(--primary-soft);color:var(--primary);">${icon('book', 18)}</div>
+              <div>
+                <p class="auth-feature-title">Nguyên đề & Theo dạng</p>
+                <p class="auth-feature-desc">Bấm giờ như thi thật hoặc luyện từng chuyên đề có giải ngay.</p>
+              </div>
+            </div>
+            <div class="auth-feature-item">
+              <div class="auth-feature-icon" style="background:var(--danger-soft);color:var(--danger);">${icon('wrong', 18)}</div>
+              <div>
+                <p class="auth-feature-title">Sổ tay câu sai</p>
+                <p class="auth-feature-desc">Ghi chú lỗi hay gặp và làm lại riêng những câu chưa vững.</p>
+              </div>
+            </div>
+            <div class="auth-feature-item">
+              <div class="auth-feature-icon" style="background:var(--success-soft);color:var(--success);">${icon('cards', 18)}</div>
+              <div>
+                <p class="auth-feature-title">Flashcard lặp lại ngắt quãng</p>
+                <p class="auth-feature-desc">Lật thẻ 3D mượt mà, hỗ trợ công thức và phát âm tiếng Anh.</p>
+              </div>
+            </div>
+            <div class="auth-feature-item">
+              <div class="auth-feature-icon" style="background:var(--warning-soft);color:var(--warning);">${icon('shield', 18)}</div>
+              <div>
+                <p class="auth-feature-title">Trang Admin quản lý đề</p>
+                <p class="auth-feature-desc">Nhập đề kèm lời giải, xem trước LaTeX, nhập nhanh hàng loạt.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="auth-hero-preview">
+          <span class="badge ${state.backendMode === 'supabase' ? 'badge-success' : 'badge-warning'}">
+            ${state.backendMode === 'supabase' ? 'Đang kết nối Supabase Realtime' : 'Sẵn sàng trải nghiệm Offline / Demo'}
+          </span>
+          <span>•</span>
+          <span>Đa thiết bị (Máy tính, Tablet, Điện thoại)</span>
+        </div>
+      </section>
+
+      <section class="auth-panel">
+        <button class="btn-icon auth-theme-toggle" id="auth-theme-btn" title="Đổi giao diện Sáng / Tối">
+          ${icon(state.theme === 'dark' ? 'sun' : 'moon', 18)}
+        </button>
+
+        <div class="auth-card">
+          <div class="tabs w-full mb-4" style="display:grid;grid-template-columns:1fr 1fr;">
+            <button class="tab-btn ${authTab === 'login' ? 'active' : ''}" data-auth-tab="login" style="justify-content:center;">Đăng nhập</button>
+            <button class="tab-btn ${authTab === 'register' ? 'active' : ''}" data-auth-tab="register" style="justify-content:center;">Đăng ký</button>
+          </div>
+
+          ${authTab === 'login' ? `
+            <h2 class="auth-card-title">Chào mừng trở lại</h2>
+            <p class="auth-card-sub">Đăng nhập để tiếp tục lộ trình ôn thi của bạn.</p>
+          ` : authTab === 'register' ? `
+            <h2 class="auth-card-title">Tạo tài khoản miễn phí</h2>
+            <p class="auth-card-sub">Lưu tiến độ, câu sai và bộ Flashcard cá nhân của bạn.</p>
+          ` : `
+            <h2 class="auth-card-title">Quên mật khẩu</h2>
+            <p class="auth-card-sub">Nhập email đã đăng ký để nhận liên kết đặt lại mật khẩu.</p>
+          `}
+
+          ${errorMsg ? `<div class="card-soft mb-3" style="background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger-text);font-size:13px;">${escapeHtml(errorMsg)}</div>` : ''}
+          ${infoMsg ? `<div class="card-soft mb-3" style="background:var(--success-soft);border-color:var(--success-border);color:var(--success-text);font-size:13px;">${escapeHtml(infoMsg)}</div>` : ''}
+
+          <form id="auth-form" class="flex-col gap-3">
+            ${authTab === 'register' ? `
+              <div class="field">
+                <label class="field-label" for="auth-name">Họ và tên</label>
+                <input id="auth-name" class="input" type="text" placeholder="Ví dụ: Nguyễn Minh Anh" required autocomplete="name" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="auth-grade">Khối lớp / Mục tiêu</label>
+                <select id="auth-grade" class="select">
+                  <option value="Lớp 12">Lớp 12 — Ôn thi THPT</option>
+                  <option value="Lớp 11">Lớp 11</option>
+                  <option value="Lớp 10">Lớp 10</option>
+                  <option value="Lớp 9">Lớp 9 — Thi vào 10</option>
+                  <option value="Đại học / Chứng chỉ">Đại học / Chứng chỉ</option>
+                </select>
+              </div>
+            ` : ''}
+
+            <div class="field">
+              <label class="field-label" for="auth-email">Email</label>
+              <input id="auth-email" class="input" type="email" placeholder="hocsinh@gmail.com" required autocomplete="email" />
+            </div>
+
+            ${authTab !== 'forgot' ? `
+              <div class="field">
+                <div class="flex items-center justify-between">
+                  <label class="field-label" for="auth-password">Mật khẩu</label>
+                  ${authTab === 'login' ? `<button type="button" class="text-xs text-primary fw-600" id="goto-forgot-btn">Quên mật khẩu?</button>` : ''}
+                </div>
+                <input id="auth-password" class="input" type="password" placeholder="${authTab === 'register' ? 'Tối thiểu 6 ký tự' : 'Nhập mật khẩu'}" required minlength="6" autocomplete="${authTab === 'login' ? 'current-password' : 'new-password'}" />
+              </div>
+            ` : ''}
+
+            <button type="submit" class="btn btn-primary btn-lg w-full mt-2" ${busy ? 'disabled' : ''}>
+              ${busy ? 'Đang xử lý...' : authTab === 'login' ? 'Đăng nhập' : authTab === 'register' ? 'Tạo tài khoản' : 'Gửi email đặt lại'}
+            </button>
+
+            ${authTab === 'forgot' ? `
+              <button type="button" class="btn btn-ghost w-full" data-auth-tab="login">Quay lại đăng nhập</button>
+            ` : ''}
+          </form>
+
+          ${showDemo ? `
+            <div class="auth-divider">hoặc dùng thử ngay</div>
+            <div class="demo-box">
+              <div class="demo-box-title">${icon('sparkles', 14, 'text-primary')} Tài khoản Demo có sẵn dữ liệu mẫu:</div>
+              <div class="grid grid-2" style="gap:8px;">
+                <button type="button" class="btn btn-secondary btn-sm" id="demo-student-btn">${icon('user', 14)} Học sinh mẫu</button>
+                <button type="button" class="btn btn-soft btn-sm" id="demo-admin-btn">${icon('shield', 14)} Admin nhập đề</button>
+              </div>
+              <div class="text-xs text-muted">
+                HS: <code>hocsinh@onthihub.vn</code> / <code>123456</code><br/>
+                Admin: <code>admin@onthihub.vn</code> / <code>admin123</code>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+export function bindAuthEvents() {
+  document.getElementById('auth-theme-btn')?.addEventListener('click', toggleTheme);
+
+  document.querySelectorAll('[data-auth-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      authTab = btn.dataset.authTab;
+      errorMsg = '';
+      infoMsg = '';
+      triggerRender();
+    });
+  });
+
+  document.getElementById('goto-forgot-btn')?.addEventListener('click', () => {
+    authTab = 'forgot';
+    errorMsg = '';
+    infoMsg = '';
+    triggerRender();
+  });
+
+  const doDemoLogin = async (email, password) => {
+    busy = true;
+    errorMsg = '';
+    triggerRender();
+    try {
+      state.user = await db.signIn({ email, password });
+      await refreshData();
+      showToast(`Xin chào ${state.user.full_name}!`, 'success');
+      navigate(state.user.role === 'admin' ? 'admin' : 'dashboard');
+    } catch (err) {
+      errorMsg = err.message || 'Không thể đăng nhập tài khoản Demo.';
+    } finally {
+      busy = false;
+      triggerRender();
+    }
+  };
+
+  document.getElementById('demo-student-btn')?.addEventListener('click', () => doDemoLogin('hocsinh@onthihub.vn', '123456'));
+  document.getElementById('demo-admin-btn')?.addEventListener('click', () => doDemoLogin('admin@onthihub.vn', 'admin123'));
+
+  document.getElementById('auth-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = document.getElementById('auth-email')?.value || '';
+    const password = document.getElementById('auth-password')?.value || '';
+    const fullName = document.getElementById('auth-name')?.value || '';
+    const gradeLevel = document.getElementById('auth-grade')?.value || 'Lớp 12';
+
+    busy = true;
+    errorMsg = '';
+    infoMsg = '';
+    triggerRender();
+
+    try {
+      if (authTab === 'login') {
+        state.user = await db.signIn({ email, password });
+        await refreshData();
+        showToast(`Chào mừng ${state.user.full_name} quay lại!`, 'success');
+        navigate('dashboard');
+      } else if (authTab === 'register') {
+        const res = await db.signUp({ email, password, fullName, gradeLevel });
+        if (res.needsEmailConfirm) {
+          infoMsg = 'Đăng ký thành công! Vui lòng kiểm tra hộp thư email để xác nhận tài khoản trước khi đăng nhập.';
+          authTab = 'login';
+        } else {
+          state.user = res.user;
+          await refreshData();
+          showToast('Tạo tài khoản thành công! Chúc bạn ôn thi thật tốt.', 'success');
+          navigate('dashboard');
+        }
+      } else {
+        await db.resetPassword(email);
+        infoMsg = 'Đã gửi email hướng dẫn đặt lại mật khẩu. Vui lòng kiểm tra hộp thư.';
+      }
+    } catch (err) {
+      errorMsg = err.message || 'Đã có lỗi xảy ra, vui lòng thử lại.';
+    } finally {
+      busy = false;
+      triggerRender();
+    }
+  });
+}

@@ -1,0 +1,132 @@
+import { bindShellEvents, renderShell } from './components/layout.js';
+import { renderPomodoro } from './components/pomodoro.js';
+import * as db from './db.js';
+import {
+  initTheme,
+  navigate,
+  onStateRender,
+  parseHashRoute,
+  refreshData,
+  restoreActiveExam,
+  state,
+} from './store.js';
+import { bindAdminEvents, renderAdminView } from './views/admin.js';
+import { bindAuthEvents, renderAuthView } from './views/auth.js';
+import { bindDashboardEvents, renderDashboardView } from './views/dashboard.js';
+import { bindExamEvents, cleanupExamRoom, renderExamView } from './views/exam.js';
+import { bindFlashcardsEvents, cleanupFlashcards, renderFlashcardsView } from './views/flashcards.js';
+import { bindLeaderboardEvents, renderLeaderboardView } from './views/leaderboard.js';
+import { bindPracticeEvents, renderPracticeView } from './views/practice.js';
+import { bindProgressEvents, renderProgressView } from './views/progress.js';
+import { bindWrongBankEvents, renderWrongBankView } from './views/wrong-bank.js';
+
+function renderApp() {
+  const root = document.getElementById('app');
+  if (!root) return;
+
+  if (state.route !== 'exam') cleanupExamRoom();
+  if (state.route !== 'flashcards') cleanupFlashcards();
+
+  if (!state.user) {
+    root.innerHTML = renderAuthView();
+    bindAuthEvents();
+    renderPomodoro();
+    return;
+  }
+
+  let viewHtml = '';
+  let bindFn = null;
+
+  switch (state.route) {
+    case 'practice':
+      viewHtml = renderPracticeView();
+      bindFn = bindPracticeEvents;
+      break;
+    case 'exam':
+      viewHtml = renderExamView();
+      bindFn = bindExamEvents;
+      break;
+    case 'wrong':
+      viewHtml = renderWrongBankView();
+      bindFn = bindWrongBankEvents;
+      break;
+    case 'flashcards':
+      viewHtml = renderFlashcardsView();
+      bindFn = bindFlashcardsEvents;
+      break;
+    case 'leaderboard':
+      viewHtml = renderLeaderboardView();
+      bindFn = bindLeaderboardEvents;
+      break;
+    case 'progress':
+      viewHtml = renderProgressView();
+      bindFn = bindProgressEvents;
+      break;
+    case 'admin':
+      viewHtml = renderAdminView();
+      bindFn = bindAdminEvents;
+      break;
+    case 'dashboard':
+    default:
+      viewHtml = renderDashboardView();
+      bindFn = bindDashboardEvents;
+      break;
+  }
+
+  root.innerHTML = renderShell(viewHtml);
+  bindShellEvents();
+  if (typeof bindFn === 'function') bindFn();
+  renderPomodoro();
+}
+
+async function bootstrap() {
+  initTheme();
+  onStateRender(renderApp);
+
+  const { mode } = await db.initDatabase();
+  state.backendMode = mode;
+
+  try {
+    state.user = await db.getCurrentUser();
+    if (state.user) {
+      await refreshData();
+      restoreActiveExam();
+    }
+  } catch (err) {
+    console.error('Lỗi khởi tạo dữ liệu:', err);
+  } finally {
+    state.loading = false;
+  }
+
+  window.addEventListener('hashchange', () => {
+    parseHashRoute();
+    if (!state.user && state.route !== 'auth') {
+      navigate('auth');
+      return;
+    }
+    if (state.user && state.route === 'auth') {
+      navigate('dashboard');
+      return;
+    }
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  });
+
+  parseHashRoute();
+  if (!state.user) {
+    state.route = 'auth';
+  } else if (state.route === 'auth') {
+    state.route = 'dashboard';
+  }
+
+  // Re-render only if math placeholders rendered before deferred KaTeX finished loading
+  window.addEventListener('load', () => {
+    if (window.katex && document.querySelector('.math-fallback')) {
+      renderApp();
+    }
+  });
+
+  renderApp();
+}
+
+bootstrap();

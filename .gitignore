@@ -1,0 +1,19 @@
+# Hệ điều hành & IDE
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Biến môi trường & bí mật (KHÔNG BAO GIỜ đẩy service_role key lên GitHub!)
+.env
+.env.*
+*.local
+secrets.*
+
+# File tạm / log
+*.log
+npm-debug.log*
+node_modules/
+dist/
+__pycache__/

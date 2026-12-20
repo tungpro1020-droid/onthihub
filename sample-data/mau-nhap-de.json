@@ -1,0 +1,49 @@
+{
+  "exam": {
+    "title": "Đề mẫu nhập hàng loạt - Toán học",
+    "subject_id": "toan",
+    "description": "Đề mẫu để kiểm thử chức năng nhập đề hàng loạt bằng JSON trong trang Admin.",
+    "duration_minutes": 15,
+    "difficulty": "medium",
+    "grade_level": "Lớp 12",
+    "year": 2026,
+    "is_published": true
+  },
+  "questions": [
+    {
+      "topic_id": "toan-dao-ham",
+      "type": "mcq",
+      "difficulty": "easy",
+      "content": "Đạo hàm của hàm số $y = \\sin(2x)$ là:",
+      "options": [
+        "$2\\cos(2x)$",
+        "$\\cos(2x)$",
+        "$-2\\cos(2x)$",
+        "$2\\sin(2x)$"
+      ],
+      "correct_answer": "0",
+      "explanation": "Áp dụng công thức $(\\sin u)' = u' \\cos u$, ta có $(2x)' = 2$ nên $y' = 2\\cos(2x)$.",
+      "hint": "Đừng quên nhân thêm đạo hàm của $2x$."
+    },
+    {
+      "topic_id": "toan-logarit",
+      "type": "short",
+      "difficulty": "medium",
+      "content": "Tìm giá trị của biểu thức $P = \\log_3(81) + \\log_2(8)$.",
+      "options": [],
+      "correct_answer": "7",
+      "explanation": "Ta có $\\log_3(81) = 4$ (vì $3^4 = 81$) và $\\log_2(8) = 3$ (vì $2^3 = 8$). Vậy $P = 4 + 3 = 7$.",
+      "hint": "Đổi $81$ thành lũy thừa của $3$ và $8$ thành lũy thừa của $2$."
+    },
+    {
+      "topic_id": "toan-tich-phan",
+      "type": "tf",
+      "difficulty": "easy",
+      "content": "Khẳng định đúng hay sai: $\\int_a^a f(x)\\,dx = 0$ với mọi hàm số $f$ liên tục tại $a$.",
+      "options": [],
+      "correct_answer": "true",
+      "explanation": "Vì cận trên bằng cận dưới nên $F(a) - F(a) = 0$. Khẳng định **Đúng**.",
+      "hint": ""
+    }
+  ]
+}

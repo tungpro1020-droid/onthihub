@@ -1,0 +1,243 @@
+import { renderScoreTrendChart } from '../charts.js';
+import * as db from '../db.js';
+import { icon } from '../icons.js';
+import { escapeHtml, renderRichText } from '../math.js';
+import { getQuestionById, getSubjectById, refreshData, state, triggerRender } from '../store.js';
+import { openModal, showToast } from '../toast.js';
+import { checkAnswer, downloadFile, formatAnswerText, formatDateTimeVi, formatDuration } from '../utils.js';
+
+function computeBadges() {
+  const attemptsCount = state.attempts.length;
+  const bestScore = attemptsCount ? Math.max(...state.attempts.map((a) => Number(a.score || 0))) : 0;
+  const streak = Math.max(Number(state.user?.streak_count || 0), Number(state.user?.longest_streak || 0));
+  const masteredWrong = state.wrongAnswers.filter((w) => w.mastered).length;
+  const reviewedCards = state.flashcardProgress.length;
+  const totalQ = state.attempts.reduce((a, b) => a + (Number(b.total_questions) || 0), 0);
+
+  return [
+    { icon: '🚀', title: 'Khởi động đầu tiên', desc: 'Hoàn thành 1 bài luyện tập', unlocked: attemptsCount >= 1 },
+    { icon: '🎯', title: 'Điểm 10 tròn trĩnh', desc: 'Đạt 10/10 trong một đề thi', unlocked: bestScore >= 10 },
+    { icon: '🔥', title: 'Kiên trì 7 ngày', desc: 'Duy trì chuỗi học 7 ngày liên tiếp', unlocked: streak >= 7 },
+    { icon: '🧠', title: 'Chuyên gia Flashcard', desc: 'Đã ôn tập từ 5 thẻ nhớ trở lên', unlocked: reviewedCards >= 5 },
+    { icon: '🛡️', title: 'Vượt qua lỗi sai', desc: 'Làm chủ 3 câu từng làm sai', unlocked: masteredWrong >= 3 },
+    { icon: '🏆', title: 'Chăm chỉ 100 câu', desc: 'Giải tích lũy 100 câu hỏi', unlocked: totalQ >= 100 },
+  ];
+}
+
+function openAttemptReplayModal(attempt) {
+  const qList = (attempt.question_ids || []).map((id) => getQuestionById(id)).filter(Boolean);
+  openModal({
+    title: `Xem lại: ${attempt.title}`,
+    wide: true,
+    bodyHtml: `
+      <div class="flex items-center gap-3 flex-wrap mb-3">
+        <span class="badge badge-primary">Điểm: ${Number(attempt.score || 0).toFixed(1)}/10</span>
+        <span class="badge badge-success">Đúng: ${attempt.correct_count}/${attempt.total_questions}</span>
+        <span class="text-xs text-muted">${formatDateTimeVi(attempt.created_at)} • ${formatDuration(attempt.duration_seconds)}</span>
+      </div>
+      ${qList.length === 0 ? `<p class="text-muted text-sm">Một số câu hỏi của bài làm này đã bị xóa khỏi ngân hàng đề.</p>` : `
+        <div class="flex-col gap-3">
+          ${qList.map((q, idx) => {
+            const ans = attempt.answers?.[q.id];
+            const ok = checkAnswer(q, ans);
+            return `
+              <div class="card-soft" style="border-left:4px solid ${ok ? 'var(--success)' : 'var(--danger)'};">
+                <div class="flex items-center gap-2 mb-1">
+                  <span class="badge ${ok ? 'badge-success' : 'badge-danger'}">Câu ${idx + 1}: ${ok ? 'Đúng' : 'Sai'}</span>
+                </div>
+                <div class="rich-text fw-600 text-sm mb-2">${renderRichText(q.content)}</div>
+                <div class="text-xs mb-1"><strong>Bạn chọn:</strong> <span class="${ok ? 'text-success' : 'text-danger'} rich-text">${renderRichText(formatAnswerText(q, ans))}</span></div>
+                <div class="text-xs mb-2"><strong>Đáp án đúng:</strong> <span class="text-success rich-text">${renderRichText(formatAnswerText(q, q.correct_answer))}</span></div>
+                ${q.explanation ? `<div class="text-xs text-secondary rich-text" style="border-top:1px solid var(--border);padding-top:6px;"><strong>Lời giải:</strong> ${renderRichText(q.explanation)}</div>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `,
+    footerHtml: `<button class="btn btn-primary" data-modal-close>Đóng</button>`,
+  });
+}
+
+export function renderProgressView() {
+  const user = state.user;
+  const chronoAttempts = [...state.attempts].reverse();
+  const badges = computeBadges();
+  const totalMinutes = state.studySessions.reduce((a, s) => a + (Number(s.minutes_spent) || 0), 0);
+  const totalCards = state.studySessions.reduce((a, s) => a + (Number(s.cards_done) || 0), 0);
+  const totalQ = state.attempts.reduce((a, b) => a + (Number(b.total_questions) || 0), 0);
+  const totalCorrect = state.attempts.reduce((a, b) => a + (Number(b.correct_count) || 0), 0);
+  const accuracy = totalQ > 0 ? Math.round((totalCorrect / totalQ) * 100) : 0;
+
+  return `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Tiến độ & Thành tích</h1>
+        <p class="page-subtitle">Theo dõi xu hướng điểm số, điều chỉnh mục tiêu mỗi ngày và xem lại lịch sử bài làm.</p>
+      </div>
+      <button class="btn btn-secondary" id="export-history-csv-btn" ${state.attempts.length === 0 ? 'disabled' : ''}>
+        ${icon('download', 16)} Xuất lịch sử CSV
+      </button>
+    </div>
+
+    <div class="grid grid-4 mb-4">
+      <div class="card kpi-card">
+        <div><div class="kpi-label">Tổng câu đã giải</div><div class="kpi-value">${totalQ}</div><div class="kpi-foot">${totalCorrect} câu đúng</div></div>
+        <div class="kpi-icon" style="background:var(--primary-soft);color:var(--primary);">${icon('fileText', 20)}</div>
+      </div>
+      <div class="card kpi-card">
+        <div><div class="kpi-label">Độ chính xác chung</div><div class="kpi-value">${accuracy}%</div><div class="kpi-foot">Trên ${state.attempts.length} lượt thi</div></div>
+        <div class="kpi-icon" style="background:var(--success-soft);color:var(--success);">${icon('target', 20)}</div>
+      </div>
+      <div class="card kpi-card">
+        <div><div class="kpi-label">Tổng thời gian ôn</div><div class="kpi-value">${totalMinutes} <span class="text-sm text-muted fw-600">phút</span></div><div class="kpi-foot">${totalCards} lượt lật flashcard</div></div>
+        <div class="kpi-icon" style="background:var(--info-soft);color:var(--info);">${icon('clock', 20)}</div>
+      </div>
+      <div class="card kpi-card">
+        <div><div class="kpi-label">Kỷ lục chuỗi ngày</div><div class="kpi-value">${user?.longest_streak || 0} <span class="text-sm text-muted fw-600">ngày</span></div><div class="kpi-foot">Hiện tại: ${user?.streak_count || 0} ngày</div></div>
+        <div class="kpi-icon" style="background:var(--warning-soft);color:var(--warning);">${icon('flame', 20)}</div>
+      </div>
+    </div>
+
+    <div class="dashboard-split mb-4">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="section-title">Xu hướng điểm số (10 bài gần nhất)</h2>
+            <div class="text-xs text-muted">Thang điểm 10 quy đổi tự động</div>
+          </div>
+        </div>
+        ${renderScoreTrendChart(chronoAttempts)}
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="section-title">Cài đặt mục tiêu học tập</h2>
+        </div>
+        <form id="profile-goal-form" class="flex-col gap-3">
+          <div class="field">
+            <label class="field-label">Tên hiển thị</label>
+            <input class="input" name="full_name" value="${escapeHtml(user?.full_name || '')}" required />
+          </div>
+          <div class="grid grid-2">
+            <div class="field">
+              <label class="field-label">Khối lớp</label>
+              <input class="input" name="grade_level" value="${escapeHtml(user?.grade_level || 'Lớp 12')}" />
+            </div>
+            <div class="field">
+              <label class="field-label">Mục tiêu câu / ngày</label>
+              <input class="input" type="number" min="5" max="200" name="daily_goal" value="${Number(user?.daily_goal || 20)}" />
+            </div>
+          </div>
+          <button class="btn btn-primary w-full" type="submit">${icon('save', 15)} Lưu cài đặt</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card mb-4">
+      <div class="card-header">
+        <h2 class="section-title">Huy hiệu thành tích (${badges.filter((b) => b.unlocked).length}/${badges.length})</h2>
+      </div>
+      <div class="grid grid-3">
+        ${badges.map((b) => `
+          <div class="badge-tile ${b.unlocked ? '' : 'locked'}">
+            <div class="badge-medal">${b.icon}</div>
+            <div>
+              <div class="fw-700 text-sm">${escapeHtml(b.title)}</div>
+              <div class="text-xs text-muted">${escapeHtml(b.desc)}</div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="section-title">Toàn bộ lịch sử làm bài (${state.attempts.length})</h2>
+      </div>
+      ${state.attempts.length === 0 ? `
+        <p class="text-muted text-sm" style="margin:0;">Chưa có lịch sử làm bài nào.</p>
+      ` : `
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Đề / Chế độ</th>
+                <th>Môn</th>
+                <th>Đúng / Tổng</th>
+                <th>Thời gian</th>
+                <th>Điểm</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${state.attempts.map((att) => {
+                const sub = getSubjectById(att.subject_id);
+                const s = Number(att.score || 0);
+                const modeLabel = att.mode === 'exam' ? 'Nguyên đề' : att.mode === 'wrong_review' ? 'Ôn câu sai' : att.mode === 'bookmarks' ? 'Đánh dấu' : 'Theo dạng';
+                return `
+                  <tr>
+                    <td>
+                      <div class="fw-600">${escapeHtml(att.title)}</div>
+                      <div class="text-xs text-muted">${formatDateTimeVi(att.created_at)} • ${modeLabel}</div>
+                    </td>
+                    <td>${sub ? `<span class="badge badge-neutral">${escapeHtml(sub.name)}</span>` : 'Tổng hợp'}</td>
+                    <td class="fw-600">${att.correct_count}/${att.total_questions}</td>
+                    <td class="mono text-sm">${formatDuration(att.duration_seconds)}</td>
+                    <td><span class="badge ${s >= 8 ? 'badge-success' : s >= 5 ? 'badge-warning' : 'badge-danger'}">${s.toFixed(1)}</span></td>
+                    <td style="text-align:right;"><button class="btn btn-secondary btn-sm" data-replay-attempt="${escapeHtml(att.id)}">${icon('eye', 14)} Xem lại</button></td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
+    </div>
+  `;
+}
+
+export function bindProgressEvents() {
+  document.getElementById('profile-goal-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    try {
+      state.user = await db.updateProfile(state.user.id, {
+        full_name: form.full_name.value,
+        grade_level: form.grade_level.value,
+        daily_goal: Number(form.daily_goal.value) || 20,
+      });
+      const { invalidateLeaderboardCache } = await import('./leaderboard.js');
+      invalidateLeaderboardCache();
+      await refreshData();
+      showToast('Đã cập nhật hồ sơ & mục tiêu ngày!', 'success');
+      triggerRender();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.querySelectorAll('[data-replay-attempt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const att = state.attempts.find((a) => a.id === btn.dataset.replayAttempt);
+      if (att) openAttemptReplayModal(att);
+    });
+  });
+
+  document.getElementById('export-history-csv-btn')?.addEventListener('click', () => {
+    const header = ['Thoi gian', 'Bai lam', 'Che do', 'Mon', 'Dung', 'Tong', 'Diem', 'Thoi luong (s)'];
+    const rows = state.attempts.map((a) => [
+      `"${formatDateTimeVi(a.created_at)}"`,
+      `"${String(a.title || '').replace(/"/g, '""')}"`,
+      a.mode,
+      getSubjectById(a.subject_id)?.name || 'Tong hop',
+      a.correct_count,
+      a.total_questions,
+      Number(a.score || 0).toFixed(2),
+      a.duration_seconds,
+    ].join(','));
+    const csv = '\uFEFF' + [header.join(','), ...rows].join('\n');
+    downloadFile('lich-su-on-thi.csv', csv, 'text/csv;charset=utf-8');
+    showToast('Đã tải xuống file lich-su-on-thi.csv!', 'success');
+  });
+}

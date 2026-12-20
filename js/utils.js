@@ -1,0 +1,336 @@
+/**
+ * General utilities, grading helpers, and SM-2 spaced repetition algorithm
+ */
+
+export function uid(prefix = 'id') {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+}
+
+export function todayIsoDate() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function daysAgoIso(daysAgo) {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function formatDuration(totalSeconds) {
+  const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function formatDateTimeVi(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function formatShortDateVi(isoDate) {
+  if (!isoDate) return '';
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}`;
+}
+
+export function getInitials(name) {
+  const clean = String(name || 'H S').trim();
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+export function shuffle(arr) {
+  const copy = arr.slice();
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+export function difficultyLabel(level) {
+  const map = {
+    easy: { label: 'Dễ', cls: 'badge-success' },
+    medium: { label: 'Trung bình', cls: 'badge-warning' },
+    hard: { label: 'Khó', cls: 'badge-danger' },
+  };
+  return map[level] || map.medium;
+}
+
+export function questionTypeLabel(type) {
+  const map = {
+    mcq: 'Trắc nghiệm 4 lựa chọn',
+    tf: 'Đúng / Sai',
+    short: 'Trả lời ngắn',
+  };
+  return map[type] || 'Trắc nghiệm';
+}
+
+export function normalizeShortAnswer(val) {
+  return String(val ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/,/g, '.');
+}
+
+export function checkAnswer(question, userAnswer) {
+  if (userAnswer === undefined || userAnswer === null || String(userAnswer).trim() === '') {
+    return false;
+  }
+  if (question.type === 'mcq') {
+    return String(userAnswer).trim() === String(question.correct_answer).trim();
+  }
+  if (question.type === 'tf') {
+    return String(userAnswer).trim().toLowerCase() === String(question.correct_answer).trim().toLowerCase();
+  }
+  // short answer: accept multiple alternatives separated by '|'
+  const accepted = String(question.correct_answer || '')
+    .split('|')
+    .map(normalizeShortAnswer)
+    .filter(Boolean);
+  return accepted.includes(normalizeShortAnswer(userAnswer));
+}
+
+export function formatAnswerText(question, rawAnswer) {
+  if (rawAnswer === undefined || rawAnswer === null || String(rawAnswer).trim() === '') {
+    return 'Chưa trả lời';
+  }
+  if (question.type === 'mcq') {
+    const idx = Number(rawAnswer);
+    const letter = ['A', 'B', 'C', 'D'][idx];
+    const opt = Array.isArray(question.options) ? question.options[idx] : '';
+    return letter ? `${letter}. ${opt ?? ''}` : String(rawAnswer);
+  }
+  if (question.type === 'tf') {
+    return String(rawAnswer).toLowerCase() === 'true' ? 'Đúng' : 'Sai';
+  }
+  // For displaying correct answer of short type, show primary accepted value
+  return String(rawAnswer).split('|')[0];
+}
+
+export function downloadFile(filename, content, mimeType = 'application/json;charset=utf-8') {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * SM-2 Spaced Repetition Algorithm
+ * quality: 1 = Quên (Again), 2 = Khó (Hard), 3 = Tốt (Good), 4 = Dễ (Easy)
+ */
+export function computeSM2(prev, quality) {
+  let repetitions = Number(prev?.repetitions ?? 0);
+  let intervalDays = Number(prev?.interval_days ?? 0);
+  let easeFactor = Number(prev?.ease_factor ?? 2.5);
+  let lapses = Number(prev?.lapses ?? 0);
+
+  if (quality <= 1) {
+    repetitions = 0;
+    intervalDays = 0; // review again very soon (10 min in UI)
+    lapses += 1;
+    easeFactor = Math.max(1.3, +(easeFactor - 0.2).toFixed(2));
+  } else if (quality === 2) {
+    if (repetitions === 0) {
+      intervalDays = 1;
+    } else {
+      intervalDays = Math.max(1, Math.round(intervalDays * 1.2));
+    }
+    repetitions += 1;
+    easeFactor = Math.max(1.3, +(easeFactor - 0.14).toFixed(2));
+  } else if (quality === 3) {
+    if (repetitions === 0) intervalDays = 1;
+    else if (repetitions === 1) intervalDays = 4;
+    else intervalDays = Math.round(intervalDays * easeFactor);
+    repetitions += 1;
+  } else {
+    if (repetitions === 0) intervalDays = 4;
+    else if (repetitions === 1) intervalDays = 7;
+    else intervalDays = Math.round(intervalDays * easeFactor * 1.3);
+    repetitions += 1;
+    easeFactor = Math.min(3.0, +(easeFactor + 0.15).toFixed(2));
+  }
+
+  const due = new Date();
+  if (intervalDays === 0) {
+    due.setMinutes(due.getMinutes() + 10);
+  } else {
+    due.setDate(due.getDate() + intervalDays);
+  }
+
+  return {
+    repetitions,
+    interval_days: intervalDays,
+    ease_factor: easeFactor,
+    lapses,
+    due_at: due.toISOString(),
+    last_reviewed_at: new Date().toISOString(),
+  };
+}
+
+export function previewSM2Label(prev, quality) {
+  const next = computeSM2(prev, quality);
+  if (next.interval_days === 0) return '10 phút';
+  if (next.interval_days === 1) return '1 ngày';
+  if (next.interval_days < 30) return `${next.interval_days} ngày`;
+  const months = Math.round(next.interval_days / 30);
+  return `${months} tháng`;
+}
+
+export function speakText(text, lang = 'en-US') {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(String(text || '').replace(/\$|\*/g, ''));
+    utter.lang = lang;
+    utter.rate = 0.92;
+    window.speechSynthesis.speak(utter);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function computeUpdatedStreak(profile) {
+  const today = todayIsoDate();
+  const yesterday = daysAgoIso(1);
+  if (profile.last_study_date === today) {
+    return {
+      streak_count: Math.max(1, Number(profile.streak_count || 0)),
+      longest_streak: Math.max(Number(profile.longest_streak || 0), Number(profile.streak_count || 1)),
+      last_study_date: today,
+    };
+  }
+  const nextStreak = profile.last_study_date === yesterday ? Number(profile.streak_count || 0) + 1 : 1;
+  return {
+    streak_count: nextStreak,
+    longest_streak: Math.max(Number(profile.longest_streak || 0), nextStreak),
+    last_study_date: today,
+  };
+}
+
+/**
+ * Smart Quick-Text parser for Vietnamese teachers entering exams.
+ * Supports blocks separated by "Câu:" / "Câu 1:" / "Bài 1:"
+ */
+export function parseQuickTextQuestions(rawText, defaults = {}) {
+  const text = String(rawText || '').trim();
+  if (!text) return [];
+
+  // Split whenever a line begins with Câu [số]: or Câu:
+  const chunks = text
+    .split(/(?=(?:^|\n)\s*(?:Câu|Bài)\s*\d*\s*[:.])/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const parsed = [];
+  for (const chunk of chunks) {
+    const lines = chunk.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) continue;
+
+    let contentLines = [];
+    const options = [];
+    let answer = '';
+    let explanationLines = [];
+    let hint = '';
+    let section = 'content';
+
+    for (const line of lines) {
+      const cleanFirst = contentLines.length === 0 && section === 'content'
+        ? line.replace(/^(?:Câu|Bài)\s*\d*\s*[:.]\s*/i, '')
+        : line;
+
+      const optMatch = line.match(/^([A-D])\s*[.)]\s*(.+)$/i);
+      const ansMatch = line.match(/^(?:Đáp án|ĐA|Answer|Key)\s*[:.]\s*(.+)$/i);
+      const expMatch = line.match(/^(?:Lời giải|Giải thích|Giải|Explanation)\s*[:.]\s*(.*)$/i);
+      const hintMatch = line.match(/^(?:Gợi ý|Hint)\s*[:.]\s*(.+)$/i);
+
+      if (expMatch) {
+        section = 'explanation';
+        if (expMatch[1]) explanationLines.push(expMatch[1].trim());
+      } else if (ansMatch) {
+        answer = ansMatch[1].trim();
+        section = 'meta';
+      } else if (hintMatch) {
+        hint = hintMatch[1].trim();
+        section = 'meta';
+      } else if (optMatch && section !== 'explanation') {
+        const idx = 'ABCD'.indexOf(optMatch[1].toUpperCase());
+        options[idx] = optMatch[2].trim();
+        section = 'options';
+      } else if (section === 'explanation') {
+        explanationLines.push(line);
+      } else if (section === 'content') {
+        contentLines.push(cleanFirst);
+      }
+    }
+
+    const content = contentLines.join('\n').trim();
+    if (!content) continue;
+
+    let type = 'short';
+    let finalOptions = [];
+    let finalCorrect = answer;
+
+    if (options.filter(Boolean).length >= 2) {
+      type = 'mcq';
+      finalOptions = [0, 1, 2, 3].map((i) => options[i] || `Lựa chọn ${'ABCD'[i]}`);
+      const letterIdx = 'ABCD'.indexOf(answer.toUpperCase().charAt(0));
+      finalCorrect = letterIdx >= 0 ? String(letterIdx) : '0';
+    } else if (/^(đúng|dung|true|đ)$/i.test(answer)) {
+      type = 'tf';
+      finalCorrect = 'true';
+    } else if (/^(sai|false|s)$/i.test(answer)) {
+      type = 'tf';
+      finalCorrect = 'false';
+    }
+
+    parsed.push({
+      id: uid('q'),
+      subject_id: defaults.subject_id || 'toan',
+      topic_id: defaults.topic_id || '',
+      exam_id: defaults.exam_id || null,
+      type,
+      difficulty: defaults.difficulty || 'medium',
+      content,
+      options: finalOptions,
+      correct_answer: finalCorrect || (type === 'mcq' ? '0' : ''),
+      explanation: explanationLines.join('\n').trim(),
+      hint,
+      is_published: true,
+    });
+  }
+
+  return parsed;
+}

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>ÔnThiHub — Đang chuyển hướng...</title>
+  <script>
+    // GitHub Pages SPA fallback: redirect back to root index while preserving hash
+    (function () {
+      var l = window.location;
+      var segments = l.pathname.split('/').filter(Boolean);
+      var repoBase = segments.length > 1 ? '/' + segments[0] + '/' : '/';
+      l.replace(l.origin + repoBase + (l.hash || '#/dashboard'));
+    })();
+  </script>
+</head>
+<body>
+  <p>Đang chuyển hướng về ÔnThiHub...</p>
+</body>
+</html>
