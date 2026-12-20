@@ -56,6 +56,7 @@ export function renderDashboardView() {
   const wrongDue = getDueWrongCount();
   const fcDue = getDueFlashcardsCount();
   const rankedAttempts = state.attempts.filter((a) => a.is_ranked !== false);
+  const completedAttempts = rankedAttempts.filter((a) => a.is_completed !== false);
   const avgScore = rankedAttempts.length
     ? (rankedAttempts.reduce((a, b) => a + Number(b.score || 0), 0) / rankedAttempts.length).toFixed(1)
     : '—';
@@ -104,7 +105,7 @@ export function renderDashboardView() {
         <div>
           <div class="kpi-label">Điểm trung bình</div>
           <div class="kpi-value">${avgScore}</div>
-          <div class="kpi-foot">${rankedAttempts.length} bài tính BXH • ${state.attempts.length} tổng lượt</div>
+          <div class="kpi-foot">${completedAttempts.length} bài hoàn thành • ${state.attempts.length} tổng lượt</div>
         </div>
         <div class="kpi-icon" style="background:var(--primary-soft);color:var(--primary);">${icon('target', 21)}</div>
       </div>

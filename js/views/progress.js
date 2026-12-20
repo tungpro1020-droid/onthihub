@@ -5,7 +5,7 @@ import { icon } from '../icons.js';
 import { escapeHtml, renderRichText } from '../math.js';
 import { getQuestionById, getSubjectById, refreshData, state, triggerRender } from '../store.js';
 import { openModal, showToast } from '../toast.js';
-import { downloadFile, formatAnswerText, formatDateTimeVi, formatDuration, getEffectiveStreak } from '../utils.js';
+import { downloadFile, formatAnswerText, formatDateTimeVi, formatDuration, getEffectiveStreak, validateNickname } from '../utils.js';
 
 let chartTab = 'elo'; // 'elo' | 'xp' | 'score'
 let ratingCache = { key: '', history: [], profile: null };
@@ -205,6 +205,15 @@ export function renderProgressView() {
             <label class="field-label">Tên hiển thị</label>
             <input class="input" name="full_name" value="${escapeHtml(user?.full_name || '')}" required />
           </div>
+          <div class="field">
+            <label class="field-label">Biệt danh (Nickname trên BXH)</label>
+            <input class="input" name="nickname" maxlength="28" value="${escapeHtml(user?.nickname || '')}" placeholder="Ví dụ: CáHeoHọcToán, MinhAnh2k9..." />
+            <div class="text-xs text-muted mt-1">Tự động lọc từ ngữ tục tĩu & mạo danh Admin/giáo viên.</div>
+            <label class="flex items-center gap-2 text-xs mt-2" style="cursor:pointer;">
+              <input type="checkbox" name="use_nickname" ${user?.use_nickname ? 'checked' : ''} />
+              <span>Hiển thị bằng biệt danh này trên bảng xếp hạng</span>
+            </label>
+          </div>
           <div class="grid grid-2">
             <div class="field">
               <label class="field-label">Khối lớp</label>
@@ -265,11 +274,14 @@ export function renderProgressView() {
                   <tr>
                     <td>
                       <div class="fw-600">${escapeHtml(att.title)}</div>
-                      <div class="text-xs text-muted">${formatDateTimeVi(att.created_at)} • ${modeLabel}</div>
+                      <div class="text-xs text-muted">${formatDateTimeVi(att.created_at)} • ${modeLabel}${att.is_completed === false ? ' • <span class="text-warning fw-600">Chưa làm hết</span>' : ''}</div>
                     </td>
                     <td>${sub ? `<span class="badge badge-neutral">${escapeHtml(sub.name)}</span>` : 'Tổng hợp'}</td>
                     <td class="fw-600">${att.correct_count}/${att.total_questions}</td>
-                    <td class="mono text-sm">${formatDuration(att.duration_seconds)}</td>
+                    <td class="mono text-sm">
+                      ${formatDuration(att.duration_seconds)}
+                      ${att.active_seconds !== null && att.active_seconds !== undefined && att.active_seconds < att.duration_seconds - 15 ? `<div class="text-xs text-muted">Thực: ${formatDuration(att.active_seconds)}</div>` : ''}
+                    </td>
                     <td>
                       <span class="badge ${s >= 8 ? 'badge-success' : s >= 5 ? 'badge-warning' : 'badge-danger'}">${s.toFixed(1)}</span>
                       ${att.elo_delta !== null && att.elo_delta !== undefined ? `<div class="text-xs ${Number(att.elo_delta) >= 0 ? 'cf-delta-pos' : 'cf-delta-neg'} mt-1">${Number(att.elo_delta) >= 0 ? '+' : ''}${att.elo_delta} Elo</div>` : ''}
@@ -297,9 +309,15 @@ export function bindProgressEvents() {
   document.getElementById('profile-goal-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.target;
+    const isAdm = state.user?.role === 'admin';
+    const nickVal = form.nickname?.value?.trim() || '';
+    const nickErr = validateNickname(nickVal, isAdm);
+    if (nickErr) return showToast(nickErr, 'warning');
     try {
       state.user = await db.updateProfile(state.user.id, {
         full_name: form.full_name.value,
+        nickname: nickVal,
+        use_nickname: Boolean(form.use_nickname?.checked),
         grade_level: form.grade_level.value,
         daily_goal: Number(form.daily_goal.value) || 20,
       });

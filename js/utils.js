@@ -403,6 +403,71 @@ export function isWrongItemMastered(item) {
   return Boolean(item?.verified_mastered || item?.manual_mastered || item?.mastered);
 }
 
+const BAD_NICK_TOKENS = new Set([
+  'dm','dmm','dcm','dkm','dkmm','dcmm','vl','vcl','vkl','cl','cc','cmm','cmn','clgt',
+  'loz','lz','lon','cac','buoi','dit','djt','du','chich','duma','dume','ditme','ditconme',
+  'concac','cailon','occho','chode','matday','khonnan','condi','cave','ngu',
+  'fuck','fck','fuk','fucking','fucker','shit','shjt','bitch','dick','pussy','cunt','slut','whore',
+  'asshole','motherfucker','nigger','nigga','faggot','porn','sex','hentai','wtf','stfu',
+  'rape','hitler','nazi',
+]);
+const BAD_NICK_COMPACT = [
+  'vcl','vkl','dmm','dcm','dkm','dkmm','dcmm','cmm','clgt',
+  'ditme','ditconme','duma','dume','dumamay','concac','cailon','occho','thangcho',
+  'concho','chode','matday','khonnan','condi','buoito','lonma',
+  'motherfucker','asshole','bitchass','nigger','faggot','pornhub','xnxx','xvideos',
+  'hentai','fuckyou','fucky0u','cocksucker','blowjob','handjob','fck','fuk',
+];
+const IMPERSONATE_TOKENS = new Set(['admin','administrator','mod','moderator','staff','system','official','owner','root']);
+const IMPERSONATE_COMPACT = ['admin','administrator','quantrivien','banquantri','onthihub','hethong','giaovien','thaytung','dothanhtung'];
+
+export function validateNickname(raw, isAdmin = false) {
+  const clean = String(raw ?? '').trim();
+  if (!clean) return null;
+  if (clean.length < 2) return 'Biệt danh phải có ít nhất 2 ký tự.';
+  if (clean.length > 28) return 'Biệt danh tối đa 28 ký tự.';
+  if (/[\x00-\x1F\x7F<>&"'`;/\\]/.test(clean)) {
+    return 'Biệt danh không được chứa ký tự đặc biệt như < > " \' ; / \\.';
+  }
+
+  const noAcc = clean.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+  const leet = noAcc.replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5/g, 's').replace(/7/g, 't').replace(/@/g, 'a').replace(/\$/g, 's');
+  const spaced = noAcc.replace(/[^a-z0-9]+/g, ' ').trim();
+  const leetSpaced = leet.replace(/[^a-z]+/g, ' ').trim();
+  const compact = noAcc.replace(/[^a-z0-9]+/g, '');
+  const leetCompact = leet.replace(/[^a-z]+/g, '').replace(/(.)\1{2,}/g, '$1');
+
+  if (!compact) return 'Biệt danh phải chứa ít nhất chữ cái hoặc chữ số.';
+
+  if (
+    ['dm','vl','cl','cc','lz','loz','djt','dit'].includes(compact) ||
+    ['dm','vl','cl','cc','loz','dit','fck','fuk'].includes(leetCompact) ||
+    /(^| )(d m|v l|c l|c c|v c l|v k l|d m m|d c m|d k m|c m m|l o z|l o n|c a c|d i t|f c k)( |$)/.test(spaced) ||
+    /(f[^a-z0-9]+u?[^a-z0-9]*c[^a-z0-9]*k|s[^a-z0-9]*h[^a-z0-9]*i[^a-z0-9]*t|d[^a-z0-9]+i[^a-z0-9]*t|l[^a-z0-9]+o[^a-z0-9]*n|c[^a-z0-9]+a[^a-z0-9]*c)/.test(noAcc)
+  ) {
+    return 'Biệt danh chứa từ ngữ không phù hợp. Vui lòng chọn tên khác lịch sự hơn.';
+  }
+
+  for (const tok of [...spaced.split(' '), ...leetSpaced.split(' ')]) {
+    if (!tok) continue;
+    if (BAD_NICK_TOKENS.has(tok)) return 'Biệt danh chứa từ ngữ không phù hợp. Vui lòng chọn tên khác lịch sự hơn.';
+    if (!isAdmin && IMPERSONATE_TOKENS.has(tok)) return 'Không được đặt biệt danh mạo danh Quản trị viên / hệ thống.';
+  }
+  for (const bad of BAD_NICK_COMPACT) {
+    if (compact.includes(bad) || leetCompact.includes(bad)) {
+      return 'Biệt danh chứa từ ngữ tục tĩu hoặc không phù hợp. Vui lòng đổi tên khác.';
+    }
+  }
+  if (!isAdmin) {
+    for (const imp of IMPERSONATE_COMPACT) {
+      if (compact.includes(imp) || leetCompact.includes(imp)) {
+        return 'Không được đặt biệt danh mạo danh Admin, giáo viên hoặc ÔnThiHub.';
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Smart Quick-Text parser for Vietnamese teachers entering exams.
  * Supports blocks separated by "Câu:" / "Câu 1:" / "Bài 1:"

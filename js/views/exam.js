@@ -23,10 +23,15 @@ import {
   difficultyLabel,
 } from '../utils.js';
 
+const AFK_THRESHOLD_MS = 60000;
 let examTimerId = null;
 let reviewFilter = 'all'; // 'all' | 'wrong' | 'correct'
 let showHint = false;
 let keyHandlerBound = null;
+let activityHandlerBound = null;
+let visibilityHandlerBound = null;
+let lastActivityAt = Date.now();
+let isAfkNow = false;
 let isStartingSession = false;
 let isSubmitting = false;
 
@@ -37,8 +42,52 @@ function stopExamTimer() {
   }
 }
 
+function unbindActivityListeners() {
+  if (activityHandlerBound) {
+    ['mousemove', 'pointerdown', 'keydown', 'scroll', 'touchstart', 'input'].forEach((ev) => {
+      document.removeEventListener(ev, activityHandlerBound, { passive: true });
+    });
+    activityHandlerBound = null;
+  }
+  if (visibilityHandlerBound) {
+    document.removeEventListener('visibilitychange', visibilityHandlerBound);
+    visibilityHandlerBound = null;
+  }
+}
+
+function bindActivityListeners() {
+  unbindActivityListeners();
+  lastActivityAt = Date.now();
+  isAfkNow = Boolean(document.hidden);
+
+  activityHandlerBound = () => {
+    lastActivityAt = Date.now();
+    if (isAfkNow && !document.hidden) {
+      isAfkNow = false;
+      const badge = document.getElementById('exam-afk-badge');
+      if (badge) badge.style.display = 'none';
+    }
+  };
+  visibilityHandlerBound = () => {
+    if (document.hidden) {
+      isAfkNow = true;
+    } else {
+      lastActivityAt = Date.now();
+      isAfkNow = false;
+    }
+    const badge = document.getElementById('exam-afk-badge');
+    if (badge) badge.style.display = isAfkNow ? 'inline-flex' : 'none';
+  };
+
+  ['mousemove', 'pointerdown', 'keydown', 'scroll', 'touchstart', 'input'].forEach((ev) => {
+    document.addEventListener(ev, activityHandlerBound, { passive: true });
+  });
+  document.addEventListener('visibilitychange', visibilityHandlerBound);
+}
+
 export function cleanupExamRoom() {
   stopExamTimer();
+  unbindActivityListeners();
   if (keyHandlerBound) {
     document.removeEventListener('keydown', keyHandlerBound);
     keyHandlerBound = null;
@@ -110,6 +159,7 @@ export async function startExamSession({
       durationSeconds: effectiveDuration,
       remainingSeconds: effectiveDuration,
       elapsedSeconds: 0,
+      activeSeconds: 0,
       instantFeedback: effectiveInstant,
       startedAt: Number.isFinite(serverStartMs) ? serverStartMs : Date.now(),
       submitted: false,
@@ -128,14 +178,38 @@ function startExamClock() {
   stopExamTimer();
   const s = state.activeExam;
   if (!s || s.submitted) return;
+  bindActivityListeners();
+  let tickCount = 0;
 
   examTimerId = setInterval(() => {
     const cur = state.activeExam;
     if (!cur || cur.submitted || state.route !== 'exam') {
       stopExamTimer();
+      unbindActivityListeners();
       return;
     }
+    tickCount += 1;
     cur.elapsedSeconds = Math.max(0, Math.floor((Date.now() - cur.startedAt) / 1000));
+
+    // AFK detection: tab hidden OR no interaction for 60s pauses active study time ONLY
+    const afk = Boolean(document.hidden || (Date.now() - lastActivityAt) >= AFK_THRESHOLD_MS);
+    if (afk !== isAfkNow) {
+      isAfkNow = afk;
+      const badge = document.getElementById('exam-afk-badge');
+      if (badge) badge.style.display = afk ? 'inline-flex' : 'none';
+    }
+    if (!afk) {
+      cur.activeSeconds = Number(cur.activeSeconds || 0) + 1;
+    }
+    if (tickCount % 5 === 0) {
+      persistActiveExam();
+    }
+
+    const timerWrap = document.getElementById('exam-timer-display')?.parentElement;
+    if (timerWrap) {
+      timerWrap.title = `Thời gian tập trung tính giờ học: ${formatDuration(cur.activeSeconds || 0)}${afk ? ' (đang tạm dừng do AFK)' : ''}`;
+    }
+
     if (cur.durationSeconds > 0) {
       cur.remainingSeconds = Math.max(0, cur.durationSeconds - cur.elapsedSeconds);
       const timerEl = document.getElementById('exam-timer-display');
@@ -145,12 +219,13 @@ function startExamClock() {
       }
       if (cur.remainingSeconds <= 0) {
         stopExamTimer();
+        unbindActivityListeners();
         showToast('Hết giờ làm bài! Hệ thống đang tự động nộp bài.', 'warning', 4000);
         submitExam(true);
       }
     } else {
       const timerEl = document.getElementById('exam-timer-display');
-      if (timerEl) timerEl.textContent = formatDuration(cur.elapsedSeconds);
+      if (timerEl) timerEl.textContent = formatDuration(cur.activeSeconds || 0);
     }
   }, 1000);
 }
@@ -210,6 +285,8 @@ async function submitExam(skipConfirm = false) {
       answeredCount: Number(res.answered_count || 0),
       score: Number(res.score || 0),
       durationSec: Number(res.duration_seconds || 1),
+      activeSec: Number(res.active_seconds ?? res.duration_seconds ?? 0),
+      isCompleted: Boolean(res.is_completed),
       minutesSpent: Number(res.minutes_spent || 0),
       isRanked: Boolean(res.is_ranked),
       isInstant: Boolean(res.is_instant),
@@ -317,10 +394,13 @@ export function renderExamView() {
         </div>
       </div>
 
-      <div class="flex items-center gap-2">
-        <div class="exam-timer ${s.durationSeconds > 0 && s.remainingSeconds <= 60 ? 'urgent' : ''}">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="badge badge-warning" id="exam-afk-badge" style="display:${isAfkNow ? 'inline-flex' : 'none'};" title="Không có thao tác > 60s hoặc rời tab — tạm dừng tính giờ học">
+          AFK • Dừng tính giờ học
+        </span>
+        <div class="exam-timer ${s.durationSeconds > 0 && s.remainingSeconds <= 60 ? 'urgent' : ''}" title="Thời gian tập trung tính giờ học: ${formatDuration(s.activeSeconds || 0)}">
           ${icon('clock', 16)}
-          <span id="exam-timer-display">${formatDuration(timerValue)}</span>
+          <span id="exam-timer-display">${formatDuration(s.durationSeconds > 0 ? timerValue : (s.activeSeconds || 0))}</span>
         </div>
         <button class="btn btn-primary" id="submit-exam-btn">${icon('check', 16)} Nộp bài</button>
       </div>
@@ -521,7 +601,7 @@ export function renderExamView() {
 }
 
 function renderExamResults(s) {
-  const { total, correctCount, wrongCount, skippedCount, score, durationSec, minutesSpent, isRanked, isInstant, anyRecentReveal, challengeAlreadyScored, xpInfo, eloInfo } = s.result;
+  const { total, correctCount, wrongCount, skippedCount, score, durationSec, activeSec, isCompleted, minutesSpent, isRanked, isInstant, anyRecentReveal, challengeAlreadyScored, xpInfo, eloInfo } = s.result;
   const ringColor = score >= 8 ? '#059669' : score >= 5 ? '#D97706' : '#E11D48';
   const verdict = score >= 9 ? 'Xuất sắc! Phong độ đỉnh cao!'
     : score >= 8 ? 'Rất tốt! Tiếp tục giữ vững nhé!'
@@ -550,11 +630,12 @@ function renderExamResults(s) {
           ${isRanked
             ? `<span class="badge badge-primary">Được tính BXH</span>`
             : `<span class="badge badge-neutral">${isInstant ? 'Luyện tập (Xem giải ngay)' : anyRecentReveal ? 'Không xếp hạng (đã xem đáp án trong 24h)' : 'Lượt luyện lại (không tính Điểm TB)'}</span>`}
+          ${!isCompleted ? `<span class="badge badge-warning">Chưa làm hết câu — chưa tính "Số bài đã làm"</span>` : ''}
           ${challengeAlreadyScored ? `<span class="badge badge-warning">Thách đấu giữ điểm lần 1</span>` : ''}
         </div>
         <h1 class="page-title" style="margin-bottom:6px;">${escapeHtml(verdict)}</h1>
         <p class="text-secondary text-sm" style="margin:0 0 12px;">
-          ${escapeHtml(s.title)} • Thời gian: <strong>${formatDuration(durationSec)}</strong>${minutesSpent > 0 ? ` (+${minutesSpent} phút học)` : ' (chưa đủ 1 phút)'}
+          ${escapeHtml(s.title)} • Thời gian: <strong>${formatDuration(durationSec)}</strong>${typeof activeSec === 'number' && activeSec < durationSec - 15 ? ` (tập trung: <strong>${formatDuration(activeSec)}</strong>)` : ''}${minutesSpent > 0 ? ` • +${minutesSpent} phút học` : ' • chưa đủ 1 phút tập trung'}
         </p>
         ${(xpInfo || eloInfo?.rated) ? `
           <div class="xp-reward-strip mb-3">

@@ -20,7 +20,7 @@ import { icon } from '../icons.js';
 import { escapeHtml } from '../math.js';
 import { getQuestionById, getSubjectById, refreshData, state, triggerRender } from '../store.js';
 import { confirmDialog, openModal, showToast } from '../toast.js';
-import { formatDuration, getInitials, shuffle } from '../utils.js';
+import { formatDuration, getInitials, shuffle, validateNickname } from '../utils.js';
 import { startExamSession } from './exam.js';
 
 let lbTab = 'ranking'; // 'ranking' | 'challenges'
@@ -158,7 +158,9 @@ function openPrivacyModal() {
 
         <div class="field">
           <label class="field-label">Biệt danh (Nickname)</label>
-          <input class="input" name="nickname" maxlength="32" value="${escapeHtml(u.nickname || '')}" placeholder="Ví dụ: CáHeoHọcToán, MinhAnh2k9..." />
+          <input class="input" name="nickname" maxlength="28" value="${escapeHtml(u.nickname || '')}" placeholder="Ví dụ: CáHeoHọcToán, MinhAnh2k9..." />
+          <div id="lb-nick-error" class="text-xs text-danger mt-1" style="display:none;"></div>
+          <div class="text-xs text-muted mt-1">Từ 2–28 ký tự. Không chứa từ ngữ tục tĩu hoặc mạo danh Admin/giáo viên.</div>
         </div>
 
         <label class="flex items-center gap-2 text-sm" style="cursor:pointer;">
@@ -186,19 +188,33 @@ function openPrivacyModal() {
     onMount: (root, close) => {
       const form = root.querySelector('#lb-privacy-form');
       const prevEl = root.querySelector('#lb-name-preview');
+      const errEl = root.querySelector('#lb-nick-error');
+      const isAdm = u.role === 'admin';
       const updatePrev = () => {
-        prevEl.textContent = form.use_nickname.checked && form.nickname.value.trim()
-          ? form.nickname.value.trim()
+        const nickVal = form.nickname.value.trim();
+        const err = validateNickname(nickVal, isAdm);
+        if (errEl) {
+          errEl.textContent = err || '';
+          errEl.style.display = err ? 'block' : 'none';
+        }
+        prevEl.textContent = form.use_nickname.checked && nickVal && !err
+          ? nickVal
           : (u.full_name || 'Học sinh');
       };
       form.nickname.addEventListener('input', updatePrev);
       form.use_nickname.addEventListener('change', updatePrev);
 
       root.querySelector('#save-lb-privacy-btn')?.addEventListener('click', async () => {
+        const nickVal = form.nickname.value.trim();
+        const err = validateNickname(nickVal, isAdm);
+        if (err) {
+          if (errEl) { errEl.textContent = err; errEl.style.display = 'block'; }
+          return showToast(err, 'warning');
+        }
         try {
           state.user = await db.updateProfile(u.id, {
             show_on_leaderboard: form.show_on_leaderboard.checked,
-            nickname: form.nickname.value.trim(),
+            nickname: nickVal,
             use_nickname: form.use_nickname.checked,
             favorite_subject_id: form.favorite_subject_id.value || null,
           });

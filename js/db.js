@@ -616,9 +616,13 @@ export async function getAttemptReview(attemptId) {
 export async function submitExamAttemptServer(user, sessionState, answers = {}) {
   if (mode === 'supabase') {
     if (!sessionState.session_id) throw new Error('Thiếu mã phiên làm bài.');
+    const activeSec = Number.isFinite(Number(sessionState.activeSeconds))
+      ? Math.max(0, Math.round(Number(sessionState.activeSeconds)))
+      : null;
     const { data, error } = await supabaseClient.rpc('submit_exam_attempt', {
       p_session_id: sessionState.session_id,
       p_answers: answers || {},
+      p_active_seconds: activeSec,
     });
     if (error) throw new Error(error.message);
     return data;
@@ -776,8 +780,12 @@ export async function submitExamAttemptServer(user, sessionState, answers = {}) 
     ? (!isInstant && isFirstExam && answeredCount * 2 >= qs.length && !anyReveal && elapsedSec >= minElapsed)
     : (sessionState.mode === 'topic' && !isInstant && qs.length >= 5 && answeredCount * 2 >= qs.length && !anyReveal && elapsedSec >= minElapsed);
 
+  const isCompleted = qs.length > 0 && qs.every((q) => evaluateQuestion(q, answers[q.id], hasTf4).answered);
+  const activeSec = Number.isFinite(Number(sessionState.activeSeconds))
+    ? Math.min(elapsedSec, Math.max(0, Math.round(Number(sessionState.activeSeconds))))
+    : elapsedSec;
   const minutesCap = sessionState.durationSeconds > 0 ? Math.max(1, Math.ceil(sessionState.durationSeconds / 60)) : Math.max(1, qs.length * 3);
-  const minutes = elapsedSec < 60 ? 0 : Math.min(minutesCap, Math.max(1, Math.round(elapsedSec / 60)));
+  const minutes = activeSec < 60 ? 0 : Math.min(minutesCap, Math.max(1, Math.round(activeSec / 60)));
 
   const saved = {
     id: uid('att'),
@@ -792,10 +800,12 @@ export async function submitExamAttemptServer(user, sessionState, answers = {}) 
     skipped_count: skippedCount,
     score,
     duration_seconds: elapsedSec,
+    active_seconds: activeSec,
     question_ids: qs.map((q) => q.id),
     answers,
     is_ranked: isRanked,
     is_instant: isInstant,
+    is_completed: isCompleted,
     xp_awarded: awardedXp,
     created_at: nowIso,
   };
@@ -857,6 +867,8 @@ export async function submitExamAttemptServer(user, sessionState, answers = {}) 
     answered_count: answeredCount,
     score,
     duration_seconds: elapsedSec,
+    active_seconds: activeSec,
+    is_completed: isCompleted,
     minutes_spent: minutes,
     is_ranked: isRanked,
     is_instant: isInstant,
