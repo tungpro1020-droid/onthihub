@@ -510,8 +510,8 @@ export async function getLeaderboard({ scope = 'season', subjectId = 'all', grad
   const weekAgoMs = Date.now() - 86400000 * 7;
 
   const visibleUsers = db.users.filter((u) => {
+    if (u.role === 'admin') return false;
     if (u.show_on_leaderboard === false && u.id !== currentUser?.id) return false;
-    if (u.role === 'admin' && u.show_on_leaderboard === false) return false;
     if (gradeLevel && gradeLevel !== 'all' && u.grade_level !== gradeLevel) return false;
     if (subjectId && subjectId !== 'all') {
       const hasAttempt = db.attempts.some((a) => a.user_id === u.id && a.subject_id === subjectId);

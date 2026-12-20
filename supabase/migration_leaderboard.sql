@@ -144,7 +144,8 @@ BEGIN
       p.best_combo,
       (p.id = v_uid) AS me_flag
     FROM public.profiles p
-    WHERE p.show_on_leaderboard = TRUE
+    WHERE p.role <> 'admin'
+      AND p.show_on_leaderboard = TRUE
       AND (p_grade_level IS NULL OR p_grade_level = '' OR p_grade_level = 'all' OR p.grade_level = p_grade_level)
       AND (p_subject_id IS NULL OR p_subject_id = '' OR p_subject_id = 'all' OR p.favorite_subject_id = p_subject_id OR EXISTS (
         SELECT 1 FROM public.attempts ax WHERE ax.user_id = p.id AND ax.subject_id = p_subject_id

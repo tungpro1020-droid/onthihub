@@ -363,7 +363,7 @@ export function renderLeaderboardView() {
           <div class="progress-fill" style="width:${tier.progressPct}%;background:${tier.color};"></div>
         </div>
         <div class="flex items-center gap-3 mt-2 text-xs text-muted flex-wrap">
-          <span>${myIndex >= 0 ? `Hạng hiện tại: <strong>#${myIndex + 1}</strong> (${activeCat.shortLabel})` : (user?.show_on_leaderboard === false ? 'Bạn đang ở chế độ ẩn danh' : 'Chưa có dữ liệu hạng')}</span>
+          <span>${myIndex >= 0 ? `Hạng hiện tại: <strong>#${myIndex + 1}</strong> (${activeCat.shortLabel})` : (user?.role === 'admin' ? 'Tài khoản Admin mặc định không nằm trên BXH học sinh' : (user?.show_on_leaderboard === false ? 'Bạn đang ở chế độ ẩn danh' : 'Chưa có dữ liệu hạng'))}</span>
           <span>•</span>
           <span>Combo kỷ lục: <strong>x${user?.best_combo || 0}</strong></span>
           ${aboveRow && myRow && categoryId === 'overall' ? `<span>• Còn <strong>${Math.max(1, aboveRow.xp_value - myRow.xp_value)} XP</strong> vượt qua ${escapeHtml(aboveRow.display_name)}!</span>` : ''}
