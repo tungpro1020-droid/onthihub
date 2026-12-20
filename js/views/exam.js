@@ -234,7 +234,7 @@ async function submitExam(skipConfirm = false) {
       showToast('🛡️ Đã tự động dùng 1 Khiên giữ chuỗi để bảo vệ streak của bạn!', 'info', 5200);
     }
     if (eloRes?.rated && !prevCfRank.isUnrated && newCfRank.min > prevCfRank.min) {
-      showToast(`RANK UP! Chúc mừng bạn vừa thăng hạng Codeforces: ${prevCfRank.name} → ${newCfRank.name} (${eloRes.after})!`, 'success', 6000);
+      showToast(`RANK UP! Chúc mừng bạn vừa thăng hạng: ${prevCfRank.name} → ${newCfRank.name} (${eloRes.after})!`, 'success', 6000);
     } else if (newTier.id !== prevTier.id && newTier.minXp > prevTier.minXp) {
       showToast(`THĂNG HẠNG! Bạn vừa lên bậc ${newTier.emoji} ${newTier.name}!`, 'success', 5500);
     } else if (s.challenge_id) {

@@ -40,7 +40,7 @@ function getFetchKey() {
 
 async function openUserRatingModal(userId) {
   openModal({
-    title: 'Hồ sơ Elo Rating (Codeforces)',
+    title: 'Hồ sơ Elo Rating',
     wide: true,
     bodyHtml: `<div class="empty-state" style="padding:36px;"><div class="boot-spinner"></div><p class="text-muted text-sm">Đang tải biểu đồ Rating...</p></div>`,
     footerHtml: `<button class="btn btn-primary" data-modal-close>Đóng</button>`,
@@ -324,7 +324,7 @@ function openTierGuideModal() {
         <p class="text-sm text-secondary" style="margin:0;">
           Điểm <strong>XP Mùa</strong> được đặt lại mỗi tháng để học sinh mới luôn có cơ hội leo top, trong khi <strong>Tổng XP</strong> được lưu trọn đời!
         </p>
-        <div class="fw-700 text-sm">Bảng Rank Codeforces (Elo Rating — tăng/giảm theo thực lực)</div>
+        <div class="fw-700 text-sm">Bảng Rank Elo Rating (tăng/giảm theo thực lực)</div>
         <div class="grid grid-2" style="gap:7px;">
           ${CF_RANKS.map((rk) => `
             <div class="card-soft flex items-center justify-between gap-2" style="padding:8px 11px;border-left:4px solid ${rk.color};">
@@ -462,7 +462,7 @@ export function renderLeaderboardView() {
         <div class="flex items-center gap-3 mt-2 text-xs text-muted flex-wrap">
           <span>${myIndex >= 0 ? `Hạng hiện tại: <strong>#${myIndex + 1}</strong> (${activeCat.shortLabel})` : (user?.role === 'admin' ? 'Tài khoản Admin mặc định không nằm trên BXH học sinh' : (user?.show_on_leaderboard === false ? 'Bạn đang ở chế độ ẩn danh' : 'Chưa có dữ liệu hạng'))}</span>
           <span>•</span>
-          <span>Bấm vào tên thí sinh để xem biểu đồ Elo Codeforces</span>
+          <span>Bấm vào tên thí sinh để xem biểu đồ Elo Rating</span>
           ${aboveRow && myRow && categoryId === 'elo' && myRated > 0 ? `<span>• Còn <strong>${Math.max(1, (aboveRow.elo_rating || 1200) - (myRow.elo_rating || 1200))} Elo</strong> vượt qua ${escapeHtml(aboveRow.display_name)}!</span>` : ''}
           ${aboveRow && myRow && categoryId === 'overall' ? `<span>• Còn <strong>${Math.max(1, aboveRow.xp_value - myRow.xp_value)} XP</strong> vượt qua ${escapeHtml(aboveRow.display_name)}!</span>` : ''}
         </div>
@@ -550,7 +550,7 @@ export function renderLeaderboardView() {
                   const metric = getCategoryMetricDisplay(activeCat.id, row);
                   const topTitle = rank <= 3 ? activeCat.titles[rank - 1] : '';
                   return `
-                    <tr class="${row.is_me ? 'lb-row-me' : ''} lb-row-clickable" data-open-cf-profile="${escapeHtml(row.user_id)}" title="Bấm để xem biểu đồ Elo Codeforces">
+                    <tr class="${row.is_me ? 'lb-row-me' : ''} lb-row-clickable" data-open-cf-profile="${escapeHtml(row.user_id)}" title="Bấm để xem biểu đồ Elo Rating">
                       <td>
                         <span class="lb-rank-chip rank-${rank <= 3 ? rank : 'other'}">${rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`}</span>
                       </td>

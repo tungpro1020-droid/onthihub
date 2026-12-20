@@ -152,7 +152,7 @@ export function renderProgressView() {
     <div class="card mb-4" style="border-left:5px solid ${cfRank.color};">
       <div class="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <div class="text-xs fw-700 text-muted" style="text-transform:uppercase;letter-spacing:0.06em;">Hồ sơ Rank Codeforces & Aura</div>
+          <div class="text-xs fw-700 text-muted" style="text-transform:uppercase;letter-spacing:0.06em;">Hồ sơ Rank Elo & Aura</div>
           <div class="flex items-center gap-2 flex-wrap mt-1">
             <span style="font-size:22px;">${renderCfHandle(user?.full_name || 'Học sinh', eloNow, ratedCnt)}</span>
             <span class="cf-rank-badge" style="color:${cfRank.color};">${escapeHtml(cfRank.name)}</span>
@@ -180,7 +180,7 @@ export function renderProgressView() {
       <div class="card">
         <div class="card-header flex-wrap gap-2">
           <div>
-            <h2 class="section-title">${chartTab === 'elo' ? 'Biểu đồ Elo Rating (Codeforces)' : chartTab === 'xp' ? 'Biểu đồ XP cá nhân (30 ngày)' : 'Xu hướng điểm số (10 bài gần nhất)'}</h2>
+            <h2 class="section-title">${chartTab === 'elo' ? 'Biểu đồ Elo Rating' : chartTab === 'xp' ? 'Biểu đồ XP cá nhân (30 ngày)' : 'Xu hướng điểm số (10 bài gần nhất)'}</h2>
             <div class="text-xs text-muted">${chartTab === 'elo' ? 'Tăng/giảm theo độ khó đề, điểm bài thi thật và thách đấu' : chartTab === 'xp' ? 'XP chỉ tăng — đo độ chăm chỉ mỗi ngày' : 'Thang điểm 10 quy đổi tự động'}</div>
           </div>
           <div class="tabs">

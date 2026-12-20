@@ -1468,7 +1468,7 @@
   box-shadow: inset 3px 0 0 var(--primary);
 }
 
-/* ---- CODEFORCES HANDLES, RANKS & AURAS ---- */
+/* ---- ELO HANDLES, RANKS & AURAS ---- */
 .cf-handle {
   display: inline-block;
   font-weight: 800;

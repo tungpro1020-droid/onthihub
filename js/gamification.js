@@ -80,7 +80,7 @@ export const LEADERBOARD_CATEGORIES = [
     label: 'Elo Rating',
     shortLabel: 'Elo',
     icon: 'target',
-    desc: 'Xếp hạng thực lực chuẩn Codeforces (tăng/giảm theo độ khó đề, điểm bài thi thật và đối đầu phòng thách đấu).',
+    desc: 'Xếp hạng thực lực (tăng/giảm theo độ khó đề, điểm bài thi thật và đối đầu phòng thách đấu).',
     titles: ['Grand Top 1', 'Master Top 2', 'Expert Top 3'],
     sortKey: 'elo_rating',
     metricLabel: 'Elo',

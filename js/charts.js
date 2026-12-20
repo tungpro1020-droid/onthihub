@@ -252,7 +252,7 @@ export function renderCodeforcesRatingChart(history, currentRating = 1200, maxRa
 
   return `
     <div class="cf-chart-wrap">
-      <svg viewBox="0 0 ${w} ${h}" width="100%" style="max-height:260px;border-radius:10px;border:1px solid var(--border);background:var(--surface);" role="img" aria-label="Biểu đồ Elo Rating kiểu Codeforces">
+      <svg viewBox="0 0 ${w} ${h}" width="100%" style="max-height:260px;border-radius:10px;border:1px solid var(--border);background:var(--surface);" role="img" aria-label="Biểu đồ Elo Rating">
         ${bandsSvg}
         ${gridSvg}
         ${list.length > 0 ? `<line x1="${padL}" y1="${peakY.toFixed(1)}" x2="${w - padR}" y2="${peakY.toFixed(1)}" stroke="#EAB308" stroke-width="1" stroke-dasharray="5 4" opacity="0.85" />` : ''}
