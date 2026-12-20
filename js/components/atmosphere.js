@@ -89,6 +89,45 @@ export function renderAuthAtmosphere() {
   `;
 }
 
+const APP_LATEX_FLOATS = [
+  { latex: '\\int_a^b f(x)\\,dx', fallback: '∫ f(x)dx', top: '12%', left: '84%', size: '13px', rot: -6 },
+  { latex: '\\pi', fallback: 'π', top: '26%', left: '3%', size: '30px', rot: -10 },
+  { latex: '\\Sigma', fallback: 'Σ', top: '54%', left: '93%', size: '28px', rot: 7 },
+  { latex: 'E=mc^2', fallback: 'E=mc²', top: '76%', left: '88%', size: '12.5px', rot: -4 },
+  { latex: '\\Delta', fallback: 'Δ', top: '82%', left: '5%', size: '28px', rot: 9 },
+  { latex: '\\infty', fallback: '∞', top: '38%', left: '95%', size: '26px', rot: -8 },
+  { latex: '\\log_2(x)', fallback: 'log₂x', top: '66%', left: '2%', size: '12px', rot: 5 },
+  { latex: '\\lambda=\\frac{v}{f}', fallback: 'λ=v/f', top: '16%', left: '46%', size: '12px', rot: -3 },
+];
+
+export function renderAppAtmosphere() {
+  const isNoel = state.season === 'noel';
+  const isDark = state.theme === 'dark';
+  const palette = isNoel
+    ? (isDark ? ['#FDA4AF', '#6EE7B7', '#FCD34D', '#7DD3FC'] : ['#BE123C', '#0F766E', '#B45309', '#0369A1'])
+    : (isDark ? ['#A5B4FC', '#67E8F9', '#F9A8D4', '#C4B5FD'] : ['#4338CA', '#0E7490', '#BE185D', '#6D28D9']);
+
+  return `
+    <div class="app-atmosphere" aria-hidden="true">
+      <div class="aurora-bg" style="display:block;">
+        <div class="aurora-orb o1"></div>
+        <div class="aurora-orb o2"></div>
+        <div class="aurora-orb o3"></div>
+      </div>
+      <div class="floating-symbols" style="display:block;">
+        ${APP_LATEX_FLOATS.map((f, i) => `
+          <span
+            class="latex-float-item css-bob ${f.fallback.length <= 2 ? 'is-bare' : ''} hide-sm"
+            data-latex="${escapeHtml(f.latex)}"
+            data-fallback="${escapeHtml(f.fallback)}"
+            style="top:${f.top};left:${f.left};font-size:${f.size};--float-color:${palette[i % palette.length]};--base-rot:${f.rot}deg;--bob-x:${(i % 2 ? -1 : 1) * 9}px;--bob-y:${-12 - (i % 3) * 4}px;--bob-dur:${10 + (i % 4) * 2.2}s;--bob-delay:-${(i * 1.3).toFixed(1)}s;"
+          >${escapeHtml(f.fallback)}</span>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
 export function renderSeasonPicker(idSuffix = 'main') {
   const current = SEASON_OPTIONS.find((o) => o.id === state.season) || SEASON_OPTIONS[0];
   return `

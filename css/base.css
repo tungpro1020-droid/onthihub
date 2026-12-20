@@ -151,6 +151,7 @@ a {
 .app-shell {
   display: flex;
   min-height: 100vh;
+  position: relative;
 }
 
 .sidebar {
@@ -337,6 +338,8 @@ a {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  position: relative;
+  z-index: 2;
 }
 
 .topbar {

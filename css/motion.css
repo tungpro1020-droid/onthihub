@@ -311,9 +311,204 @@
   65% { transform: rotate(8deg); }
 }
 
+/* ---- EXAM ROOM: BUTTON-ONLY POP + DIRECTIONAL SLIDE TRANSITIONS ---- */
+.question-stage {
+  position: relative;
+  overflow-x: clip;
+  min-width: 0;
+}
+.question-card {
+  will-change: transform, opacity;
+  transform-origin: center top;
+}
+@keyframes qExitLeft {
+  from { transform: translate3d(0, 0, 0); opacity: 1; }
+  to { transform: translate3d(-44px, 0, 0); opacity: 0; }
+}
+@keyframes qExitRight {
+  from { transform: translate3d(0, 0, 0); opacity: 1; }
+  to { transform: translate3d(44px, 0, 0); opacity: 0; }
+}
+@keyframes qEnterFromRight {
+  from { transform: translate3d(48px, 0, 0); opacity: 0; }
+  to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes qEnterFromLeft {
+  from { transform: translate3d(-48px, 0, 0); opacity: 0; }
+  to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+.q-exit-left { animation: qExitLeft 150ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+.q-exit-right { animation: qExitRight 150ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+.q-enter-from-right { animation: qEnterFromRight 250ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.q-enter-from-left { animation: qEnterFromLeft 250ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@keyframes choicePop {
+  0% { transform: scale(1); }
+  32% { transform: scale(0.975); }
+  68% { transform: scale(1.018); }
+  100% { transform: scale(1); }
+}
+@keyframes letterPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.22) rotate(-6deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+.choice-pop {
+  animation: choicePop 250ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.choice-pop .option-letter,
+.choice-pop .tf4-key {
+  animation: letterPop 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* ---- CONTINUOUS AMBIENT MOTION ACROSS LOGGED-IN APP ---- */
+.app-atmosphere {
+  position: fixed;
+  inset: 0;
+  left: var(--sidebar-width);
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+  opacity: 0.72;
+  transition: opacity 400ms ease;
+}
+[data-season="classic"] .app-atmosphere {
+  opacity: 0;
+  display: none;
+}
+body.in-exam-room .app-atmosphere {
+  opacity: 0.24;
+}
+@media (max-width: 1024px) {
+  .app-atmosphere { left: 0; }
+}
+.app-atmosphere .aurora-orb {
+  opacity: 0.62;
+  filter: blur(88px);
+}
+.app-atmosphere .floating-symbols {
+  opacity: 0.58;
+}
+body.in-exam-room .app-atmosphere .floating-symbols {
+  opacity: 0.22;
+}
+
+/* Animated flowing hero banner gradient */
+.hero-banner {
+  background-size: 180% 180% !important;
+  animation: heroGradientFlow 14s ease-in-out infinite alternate;
+}
+.hero-banner::before {
+  animation: heroOrbFloat 11s ease-in-out infinite alternate;
+}
+.hero-banner::after {
+  animation: heroOrbFloat 14s ease-in-out infinite alternate-reverse;
+}
+@keyframes heroGradientFlow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 35%; }
+  100% { background-position: 18% 85%; }
+}
+@keyframes heroOrbFloat {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(-24px, 18px, 0) scale(1.12); }
+}
+
+/* Silky continuous sheen across progress bars */
+.progress-fill {
+  position: relative;
+  overflow: hidden;
+}
+.progress-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 20%, rgba(255, 255, 255, 0.42) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: progressSheen 3s ease-in-out infinite;
+}
+@keyframes progressSheen {
+  0% { transform: translateX(-120%); }
+  65%, 100% { transform: translateX(140%); }
+}
+
+/* Live pulsing status radar dot */
+.status-dot.live {
+  position: relative;
+}
+.status-dot.live::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 2px solid var(--success);
+  opacity: 0;
+  animation: liveRadar 2.4s ease-out infinite;
+}
+@keyframes liveRadar {
+  0% { transform: scale(0.8); opacity: 0.75; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+
+/* Subtle breathing accents on pills & logo */
+.brand-mark {
+  animation: brandGlow 4.2s ease-in-out infinite;
+}
+@keyframes brandGlow {
+  0%, 100% { box-shadow: var(--shadow-primary); }
+  50% { box-shadow: var(--shadow-primary), 0 0 18px color-mix(in srgb, var(--primary) 42%, transparent); }
+}
+.streak-pill {
+  animation: streakBreath 3s ease-in-out infinite;
+}
+@keyframes streakBreath {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+  50% { box-shadow: 0 0 14px rgba(245, 158, 11, 0.28); }
+}
+.pomodoro-pill.running {
+  animation: pomoPulse 1.8s ease-in-out infinite;
+}
+@keyframes pomoPulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 30%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--primary) 0%, transparent); }
+}
+.btn-primary:not(:disabled) {
+  animation: ctaBreath 3.6s ease-in-out infinite;
+}
+@keyframes ctaBreath {
+  0%, 100% { box-shadow: var(--shadow-primary); }
+  50% { box-shadow: var(--shadow-primary), 0 0 18px -2px color-mix(in srgb, var(--primary) 45%, transparent); }
+}
+
+/* Gentle continuous float on subtle empty icons / podium crowns */
+.podium-crown {
+  animation: crownFloat 2.8s ease-in-out infinite;
+}
+@keyframes crownFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
 /* IMPORTANT: Never hide floating LaTeX formulas under reduced motion — keep them visible & calm! */
 @media (prefers-reduced-motion: reduce) {
-  .latex-float-item.css-bob {
+  .latex-float-item.css-bob,
+  .hero-banner,
+  .hero-banner::before,
+  .hero-banner::after,
+  .progress-fill::after,
+  .status-dot.live::after,
+  .brand-mark,
+  .streak-pill,
+  .pomodoro-pill.running,
+  .btn-primary,
+  .podium-crown {
+    animation: none !important;
+  }
+  .q-exit-left,
+  .q-exit-right,
+  .q-enter-from-right,
+  .q-enter-from-left,
+  .choice-pop {
     animation: none !important;
   }
   .cursor-spotlight,

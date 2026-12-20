@@ -34,6 +34,34 @@ let lastActivityAt = Date.now();
 let isAfkNow = false;
 let isStartingSession = false;
 let isSubmitting = false;
+let isRevealing = false;
+let isSliding = false;
+let slideSwapTimer = null;
+let slideCleanTimer = null;
+
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+function clearSlideTimers() {
+  if (slideSwapTimer) {
+    clearTimeout(slideSwapTimer);
+    slideSwapTimer = null;
+  }
+  if (slideCleanTimer) {
+    clearTimeout(slideCleanTimer);
+    slideCleanTimer = null;
+  }
+  isSliding = false;
+}
+
+function playChoicePop(el) {
+  if (!el || prefersReducedMotion()) return;
+  el.classList.remove('choice-pop');
+  void el.offsetWidth;
+  el.classList.add('choice-pop');
+  el.addEventListener('animationend', () => el.classList.remove('choice-pop'), { once: true });
+}
 
 function stopExamTimer() {
   if (examTimerId) {
@@ -88,6 +116,7 @@ function bindActivityListeners() {
 export function cleanupExamRoom() {
   stopExamTimer();
   unbindActivityListeners();
+  clearSlideTimers();
   if (keyHandlerBound) {
     document.removeEventListener('keydown', keyHandlerBound);
     keyHandlerBound = null;
@@ -230,131 +259,32 @@ function startExamClock() {
   }, 1000);
 }
 
-async function revealPracticeQuestion(s, q) {
-  if (!s || !q || !s.instantFeedback || s.revealed[q.id]) return;
-  try {
-    const ans = s.answers[q.id] ?? '';
-    const data = await db.checkPracticeAnswer(q.id, ans);
-    s.revealedData = s.revealedData || {};
-    s.revealedData[q.id] = data;
-    s.revealed[q.id] = true;
-    persistActiveExam();
-    triggerRender();
-  } catch (err) {
-    showToast(`Không kiểm tra được đáp án: ${err.message}`, 'error');
+function computeLiveCombo(s) {
+  let liveCombo = 0;
+  if (s?.instantFeedback) {
+    for (let i = s.currentIndex; i >= 0; i--) {
+      const qi = s.questions[i];
+      const ri = getRevealForQuestion(s, qi);
+      if (!s.revealed[qi.id] || !ri) continue;
+      if (ri.is_correct) liveCombo += 1;
+      else break;
+    }
   }
+  return liveCombo;
 }
 
-async function submitExam(skipConfirm = false) {
-  const s = state.activeExam;
-  if (!s || s.submitted || isSubmitting) return;
-
-  const answeredCount = s.questions.filter((q) => isQuestionAnswered(q, s.answers[q.id])).length;
-  const unanswered = s.questions.length - answeredCount;
-
-  if (!skipConfirm) {
-    const ok = await confirmDialog({
-      title: 'Nộp bài & chấm điểm',
-      message: unanswered > 0
-        ? `Bạn còn ${unanswered} câu chưa trả lời. (Câu bỏ trống sẽ không nhận XP.) Bạn vẫn muốn nộp bài ngay chứ?`
-        : 'Bạn đã hoàn thành tất cả câu hỏi. Sẵn sàng nộp bài và xem lời giải chi tiết?',
-      confirmText: 'Nộp bài ngay',
-    });
-    if (!ok) return;
-  }
-
-  isSubmitting = true;
-  stopExamTimer();
-  const prevTier = getTierByXp(state.user?.xp_season || 0);
-  const prevCfRank = getCodeforcesRank(state.user?.elo_rating || 1200, state.user?.rated_attempts_count ?? 0);
-
-  const submitBtn = document.getElementById('submit-exam-btn');
-  const paletteBtn = document.getElementById('palette-submit-btn');
-  const finishBtn = document.getElementById('finish-exam-btn');
-  [submitBtn, paletteBtn, finishBtn].forEach((b) => { if (b) b.disabled = true; });
-
-  try {
-    const res = await db.submitExamAttemptServer(state.user, s, s.answers);
-    s.submitted = true;
-    s.result = {
-      attempt_id: res.attempt_id,
-      total: Number(res.total || s.questions.length),
-      correctCount: Number(res.correct_count || 0),
-      wrongCount: Number(res.wrong_count || 0),
-      skippedCount: Number(res.skipped_count || 0),
-      answeredCount: Number(res.answered_count || 0),
-      score: Number(res.score || 0),
-      durationSec: Number(res.duration_seconds || 1),
-      activeSec: Number(res.active_seconds ?? res.duration_seconds ?? 0),
-      isCompleted: Boolean(res.is_completed),
-      minutesSpent: Number(res.minutes_spent || 0),
-      isRanked: Boolean(res.is_ranked),
-      isInstant: Boolean(res.is_instant),
-      anyRecentReveal: Boolean(res.any_recent_reveal),
-      challengeRecorded: Boolean(res.challenge_recorded),
-      challengeAlreadyScored: Boolean(res.challenge_already_scored),
-      xpInfo: res.xp_info || { totalXp: 0, baseXp: 0, comboXp: 0, completionBonus: 0, perfectBonus: 0, reviewBonus: 0, maxCombo: 0, capped: false },
-      eloInfo: res.elo_info || { rated: false, before: 1200, after: 1200, delta: 0, maxRating: 1200, examRating: 1350, ratedCount: 0 },
-      reviews: res.reviews || {},
-    };
-    persistActiveExam();
-
-    const { invalidateLeaderboardCache } = await import('./leaderboard.js');
-    invalidateLeaderboardCache();
-    await refreshData();
-
-    const newTier = getTierByXp(state.user?.xp_season || 0);
-    const newCfRank = getCodeforcesRank(state.user?.elo_rating || 1200, state.user?.rated_attempts_count ?? 0);
-    const xpGain = s.result.xpInfo.totalXp || 0;
-    const eloRes = s.result.eloInfo;
-    if (res.shield_used) {
-      showToast('🛡️ Đã tự động dùng 1 Khiên giữ chuỗi để bảo vệ streak của bạn!', 'info', 5200);
-    }
-    if (eloRes?.rated && !prevCfRank.isUnrated && newCfRank.min > prevCfRank.min) {
-      showToast(`RANK UP! Chúc mừng bạn vừa thăng hạng: ${prevCfRank.name} → ${newCfRank.name} (${eloRes.after})!`, 'success', 6000);
-    } else if (newTier.id !== prevTier.id && newTier.minXp > prevTier.minXp) {
-      showToast(`THĂNG HẠNG! Bạn vừa lên bậc ${newTier.emoji} ${newTier.name}!`, 'success', 5500);
-    } else if (s.challenge_id) {
-      if (s.result.challengeAlreadyScored) {
-        showToast(`Lượt luyện thêm hoàn tất (+${xpGain} XP). Bảng thách đấu vẫn giữ điểm lần nộp đầu tiên của bạn.`, 'info', 5000);
-      } else {
-        showToast(`Đã ghi nhận ${s.result.score.toFixed(1)}đ lên phòng thách đấu ${s.challenge_code || ''}! (+${xpGain} XP)`, 'success', 4800);
-      }
-    } else if (s.result.xpInfo.capped) {
-      showToast(`Bạn đã chạm trần 500 XP hôm nay! Nhận +${xpGain} XP.`, 'info', 4800);
-    } else if (s.result.wrongCount + s.result.skippedCount > 0) {
-      showToast(`Đã chấm ${s.result.score.toFixed(1)}đ (+${xpGain} XP). Câu chưa đúng được lưu vào Sổ tay.`, 'info', 4200);
-    } else {
-      showToast(`Xuất sắc 100%! Nhận +${xpGain} XP (Combo max x${s.result.xpInfo.maxCombo})!`, 'success', 4800);
-    }
-  } catch (err) {
-    showToast(err.message || 'Không thể nộp bài lúc này.', 'error', 5000);
-    startExamClock();
-  } finally {
-    isSubmitting = false;
-    [submitBtn, paletteBtn, finishBtn].forEach((b) => { if (b) b.disabled = false; });
-  }
-
-  triggerRender();
+function renderRevealNowSlotHtml(s, q, isRevealed, userAns) {
+  if (!s.instantFeedback || isRevealed || q.type === 'short') return '';
+  const hasPick = q.type === 'tf4' ? getTf4Parts(userAns).some(Boolean) : userAns !== undefined;
+  if (!hasPick) return '';
+  return `
+    <div class="mt-3">
+      <button class="btn btn-soft btn-sm" id="reveal-now-btn">${icon('eye', 15)} Kiểm tra đáp án & Xem lời giải</button>
+    </div>
+  `;
 }
 
-export function renderExamView() {
-  const s = state.activeExam;
-  if (!s || !Array.isArray(s.questions) || s.questions.length === 0) {
-    return `
-      <div class="card empty-state">
-        <div class="empty-icon">${icon('book', 26)}</div>
-        <p class="empty-title">Chưa có phiên làm bài nào đang mở</p>
-        <p class="empty-desc">Hãy chọn một đề thi hoặc luyện theo chuyên đề để bắt đầu.</p>
-        <button class="btn btn-primary mt-2" id="back-to-practice-empty">Chọn đề luyện ngay</button>
-      </div>
-    `;
-  }
-
-  if (s.submitted && s.result) {
-    return renderExamResults(s);
-  }
-
+function renderQuestionCardInner(s) {
   const q = s.questions[s.currentIndex];
   const sub = getSubjectById(q.subject_id);
   const topic = getTopicById(q.topic_id);
@@ -365,53 +295,8 @@ export function renderExamView() {
   const isCorrect = isRevealed && Boolean(rev.is_correct);
   const flagged = s.flags.includes(q.id);
   const bookmarked = isBookmarked(q.id);
-  const answeredCount = s.questions.filter((item) => isQuestionAnswered(item, s.answers[item.id])).length;
-  const progressPct = Math.round((answeredCount / s.questions.length) * 100);
-  const timerValue = s.durationSeconds > 0 ? s.remainingSeconds : s.elapsedSeconds;
-
-  let liveCombo = 0;
-  if (s.instantFeedback) {
-    for (let i = s.currentIndex; i >= 0; i--) {
-      const qi = s.questions[i];
-      const ri = getRevealForQuestion(s, qi);
-      if (!s.revealed[qi.id] || !ri) continue;
-      if (ri.is_correct) liveCombo += 1;
-      else break;
-    }
-  }
 
   return `
-    <div class="exam-room-header">
-      <div class="flex items-center gap-3" style="min-width:0;flex:1;">
-        <button class="btn btn-ghost btn-sm" id="exit-exam-btn" title="Thoát phòng thi">${icon('arrowLeft', 16)} Thoát</button>
-        <div style="min-width:0;">
-          <div class="fw-700" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:440px;">${escapeHtml(s.title)}</div>
-          <div class="flex items-center gap-2 text-xs text-muted flex-wrap">
-            <span>Đã trả lời ${answeredCount}/${s.questions.length} câu (${progressPct}%)</span>
-            ${s.instantFeedback ? `<span class="badge badge-info" style="padding:1px 7px;font-size:10.5px;">Xem giải ngay (không tính BXH)</span>` : ''}
-            ${liveCombo >= 2 ? `<span class="combo-pill">🔥 Combo x${liveCombo}</span>` : ''}
-          </div>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-2 flex-wrap">
-        <span class="badge badge-warning" id="exam-afk-badge" style="display:${isAfkNow ? 'inline-flex' : 'none'};" title="Không có thao tác > 60s hoặc rời tab — tạm dừng tính giờ học">
-          AFK • Dừng tính giờ học
-        </span>
-        <div class="exam-timer ${s.durationSeconds > 0 && s.remainingSeconds <= 60 ? 'urgent' : ''}" title="Thời gian tập trung tính giờ học: ${formatDuration(s.activeSeconds || 0)}">
-          ${icon('clock', 16)}
-          <span id="exam-timer-display">${formatDuration(s.durationSeconds > 0 ? timerValue : (s.activeSeconds || 0))}</span>
-        </div>
-        <button class="btn btn-primary" id="submit-exam-btn">${icon('check', 16)} Nộp bài</button>
-      </div>
-    </div>
-
-    <div class="progress-track mb-4" style="height:6px;">
-      <div class="progress-fill" style="width:${progressPct}%;"></div>
-    </div>
-
-    <div class="exam-layout">
-      <div class="card question-card">
         <div class="question-top">
           <div class="flex items-center gap-2 flex-wrap">
             <span class="question-num">Câu ${s.currentIndex + 1} / ${s.questions.length}</span>
@@ -528,15 +413,11 @@ export function renderExamView() {
             <button class="btn btn-ghost btn-sm" id="toggle-hint-btn">
               ${icon('lightbulb', 15)} ${showHint ? 'Ẩn gợi ý' : 'Xem gợi ý'}
             </button>
-            ${showHint ? `<div class="hint-box rich-text"><strong>Gợi ý:</strong> ${renderRichText(q.hint)}</div>` : ''}
+            <div id="hint-box-slot">${showHint ? `<div class="hint-box rich-text"><strong>Gợi ý:</strong> ${renderRichText(q.hint)}</div>` : ''}</div>
           </div>
         ` : ''}
 
-        ${s.instantFeedback && !isRevealed && q.type !== 'short' && (q.type === 'tf4' ? getTf4Parts(userAns).some(Boolean) : userAns !== undefined) ? `
-          <div class="mt-3">
-            <button class="btn btn-soft btn-sm" id="reveal-now-btn">${icon('eye', 15)} Kiểm tra đáp án & Xem lời giải</button>
-          </div>
-        ` : ''}
+        <div id="reveal-now-slot">${renderRevealNowSlotHtml(s, q, isRevealed, userAns)}</div>
 
         ${isRevealed ? `
           <div class="explanation-box ${isCorrect ? 'is-correct' : 'is-wrong'}">
@@ -564,12 +445,301 @@ export function renderExamView() {
             <button class="btn btn-success" id="finish-exam-btn">${icon('check', 16)} Hoàn tất & Nộp bài</button>
           `}
         </div>
+  `;
+}
+
+function updateProgressAndPaletteInPlace(s) {
+  if (!s) return;
+  const answeredCount = s.questions.filter((item) => isQuestionAnswered(item, s.answers[item.id])).length;
+  const total = s.questions.length;
+  const progressPct = total ? Math.round((answeredCount / total) * 100) : 0;
+
+  const progressText = document.getElementById('exam-progress-text');
+  if (progressText) progressText.textContent = `Đã trả lời ${answeredCount}/${total} câu (${progressPct}%)`;
+
+  const progressFill = document.getElementById('exam-progress-fill');
+  if (progressFill) progressFill.style.width = `${progressPct}%`;
+
+  const comboSlot = document.getElementById('exam-combo-slot');
+  if (comboSlot) {
+    const liveCombo = computeLiveCombo(s);
+    comboSlot.innerHTML = liveCombo >= 2 ? `<span class="combo-pill">🔥 Combo x${liveCombo}</span>` : '';
+  }
+
+  const paletteBadge = document.getElementById('palette-count-badge');
+  if (paletteBadge) paletteBadge.textContent = `${answeredCount}/${total}`;
+
+  const paletteSubmit = document.getElementById('palette-submit-btn');
+  if (paletteSubmit) paletteSubmit.innerHTML = `${icon('check', 16)} Nộp bài (${answeredCount}/${total})`;
+
+  document.querySelectorAll('[data-jump-q]').forEach((btn) => {
+    const idx = Number(btn.dataset.jumpQ);
+    const item = s.questions[idx];
+    if (!item) return;
+    const hasAns = isQuestionAnswered(item, s.answers[item.id]);
+    const ri = getRevealForQuestion(s, item);
+    const revDone = s.instantFeedback && s.revealed[item.id] && ri;
+    btn.className = [
+      'palette-btn',
+      idx === s.currentIndex ? 'current' : '',
+      revDone ? (ri.is_correct ? 'correct' : 'wrong') : (hasAns ? 'answered' : ''),
+      s.flags.includes(item.id) ? 'flagged' : '',
+    ].filter(Boolean).join(' ');
+  });
+}
+
+function updateFlagButtonInPlace(s, q) {
+  const btn = document.getElementById('flag-q-btn');
+  if (!btn || !q) return;
+  const flagged = s.flags.includes(q.id);
+  btn.classList.toggle('btn-soft', flagged);
+  btn.classList.toggle('btn-ghost', !flagged);
+  btn.innerHTML = `${icon('flag', 15)} ${flagged ? 'Đã gắn cờ' : 'Xem lại'}`;
+  playChoicePop(btn);
+}
+
+function updateRevealSlotInPlace(s, q) {
+  const slot = document.getElementById('reveal-now-slot');
+  if (!slot || !q) return;
+  const rev = getRevealForQuestion(s, q);
+  const isRevealed = Boolean(s.instantFeedback && s.revealed[q.id] && rev);
+  slot.innerHTML = renderRevealNowSlotHtml(s, q, isRevealed, s.answers[q.id]);
+  document.getElementById('reveal-now-btn')?.addEventListener('click', async () => {
+    await revealPracticeQuestion(s, q);
+  });
+}
+
+function swapQuestionCard(s, direction = 'none', newIdx = null) {
+  const card = document.getElementById('exam-question-card');
+  if (!card) {
+    if (newIdx !== null) s.currentIndex = newIdx;
+    showHint = false;
+    persistActiveExam();
+    triggerRender();
+    return;
+  }
+
+  const applySwap = (enterCls) => {
+    if (newIdx !== null) {
+      s.currentIndex = newIdx;
+      showHint = false;
+      persistActiveExam();
+    }
+    card.innerHTML = renderQuestionCardInner(s);
+    card.classList.remove('q-exit-left', 'q-exit-right', 'q-enter-from-right', 'q-enter-from-left');
+    bindQuestionCardEvents(s);
+    updateProgressAndPaletteInPlace(s);
+    if (enterCls) {
+      void card.offsetWidth;
+      card.classList.add(enterCls);
+      slideCleanTimer = setTimeout(() => {
+        card.classList.remove('q-enter-from-right', 'q-enter-from-left');
+        slideCleanTimer = null;
+        isSliding = false;
+      }, 260);
+    } else {
+      isSliding = false;
+    }
+  };
+
+  if (direction === 'none' || prefersReducedMotion()) {
+    clearSlideTimers();
+    applySwap(null);
+    return;
+  }
+
+  clearSlideTimers();
+  isSliding = true;
+  const exitCls = direction === 'next' ? 'q-exit-left' : 'q-exit-right';
+  const enterCls = direction === 'next' ? 'q-enter-from-right' : 'q-enter-from-left';
+  card.classList.remove('q-exit-left', 'q-exit-right', 'q-enter-from-right', 'q-enter-from-left');
+  void card.offsetWidth;
+  card.classList.add(exitCls);
+
+  slideSwapTimer = setTimeout(() => {
+    slideSwapTimer = null;
+    if (!card.isConnected || state.route !== 'exam' || !state.activeExam || state.activeExam.submitted) {
+      isSliding = false;
+      return;
+    }
+    applySwap(enterCls);
+  }, 150);
+}
+
+async function revealPracticeQuestion(s, q) {
+  if (!s || !q || !s.instantFeedback || s.revealed[q.id] || isRevealing) return;
+  isRevealing = true;
+  try {
+    const ans = s.answers[q.id] ?? '';
+    const data = await db.checkPracticeAnswer(q.id, ans);
+    s.revealedData = s.revealedData || {};
+    s.revealedData[q.id] = data;
+    s.revealed[q.id] = true;
+    persistActiveExam();
+    swapQuestionCard(s, 'none');
+  } catch (err) {
+    showToast(`Không kiểm tra được đáp án: ${err.message}`, 'error');
+  } finally {
+    isRevealing = false;
+  }
+}
+
+async function submitExam(skipConfirm = false) {
+  const s = state.activeExam;
+  if (!s || s.submitted || isSubmitting) return;
+
+  const answeredCount = s.questions.filter((q) => isQuestionAnswered(q, s.answers[q.id])).length;
+  const unanswered = s.questions.length - answeredCount;
+
+  if (!skipConfirm) {
+    const ok = await confirmDialog({
+      title: 'Nộp bài & chấm điểm',
+      message: unanswered > 0
+        ? `Bạn còn ${unanswered} câu chưa trả lời. (Câu bỏ trống sẽ không nhận XP.) Bạn vẫn muốn nộp bài ngay chứ?`
+        : 'Bạn đã hoàn thành tất cả câu hỏi. Sẵn sàng nộp bài và xem lời giải chi tiết?',
+      confirmText: 'Nộp bài ngay',
+    });
+    if (!ok) return;
+  }
+
+  isSubmitting = true;
+  stopExamTimer();
+  const prevTier = getTierByXp(state.user?.xp_season || 0);
+  const prevCfRank = getCodeforcesRank(state.user?.elo_rating || 1200, state.user?.rated_attempts_count ?? 0);
+
+  const submitBtn = document.getElementById('submit-exam-btn');
+  const paletteBtn = document.getElementById('palette-submit-btn');
+  const finishBtn = document.getElementById('finish-exam-btn');
+  [submitBtn, paletteBtn, finishBtn].forEach((b) => { if (b) b.disabled = true; });
+
+  try {
+    const res = await db.submitExamAttemptServer(state.user, s, s.answers);
+    s.submitted = true;
+    s.result = {
+      attempt_id: res.attempt_id,
+      total: Number(res.total || s.questions.length),
+      correctCount: Number(res.correct_count || 0),
+      wrongCount: Number(res.wrong_count || 0),
+      skippedCount: Number(res.skipped_count || 0),
+      answeredCount: Number(res.answered_count || 0),
+      score: Number(res.score || 0),
+      durationSec: Number(res.duration_seconds || 1),
+      activeSec: Number(res.active_seconds ?? res.duration_seconds ?? 0),
+      isCompleted: Boolean(res.is_completed),
+      minutesSpent: Number(res.minutes_spent || 0),
+      isRanked: Boolean(res.is_ranked),
+      isInstant: Boolean(res.is_instant),
+      anyRecentReveal: Boolean(res.any_recent_reveal),
+      challengeRecorded: Boolean(res.challenge_recorded),
+      challengeAlreadyScored: Boolean(res.challenge_already_scored),
+      xpInfo: res.xp_info || { totalXp: 0, baseXp: 0, comboXp: 0, completionBonus: 0, perfectBonus: 0, reviewBonus: 0, maxCombo: 0, capped: false },
+      eloInfo: res.elo_info || { rated: false, before: 1200, after: 1200, delta: 0, maxRating: 1200, examRating: 1350, ratedCount: 0 },
+      reviews: res.reviews || {},
+    };
+    persistActiveExam();
+
+    const { invalidateLeaderboardCache } = await import('./leaderboard.js');
+    invalidateLeaderboardCache();
+    await refreshData();
+
+    const newTier = getTierByXp(state.user?.xp_season || 0);
+    const newCfRank = getCodeforcesRank(state.user?.elo_rating || 1200, state.user?.rated_attempts_count ?? 0);
+    const xpGain = s.result.xpInfo.totalXp || 0;
+    const eloRes = s.result.eloInfo;
+    if (res.shield_used) {
+      showToast('🛡️ Đã tự động dùng 1 Khiên giữ chuỗi để bảo vệ streak của bạn!', 'info', 5200);
+    }
+    if (eloRes?.rated && !prevCfRank.isUnrated && newCfRank.min > prevCfRank.min) {
+      showToast(`RANK UP! Chúc mừng bạn vừa thăng hạng: ${prevCfRank.name} → ${newCfRank.name} (${eloRes.after})!`, 'success', 6000);
+    } else if (newTier.id !== prevTier.id && newTier.minXp > prevTier.minXp) {
+      showToast(`THĂNG HẠNG! Bạn vừa lên bậc ${newTier.emoji} ${newTier.name}!`, 'success', 5500);
+    } else if (s.challenge_id) {
+      if (s.result.challengeAlreadyScored) {
+        showToast(`Lượt luyện thêm hoàn tất (+${xpGain} XP). Bảng thách đấu vẫn giữ điểm lần nộp đầu tiên của bạn.`, 'info', 5000);
+      } else {
+        showToast(`Đã ghi nhận ${s.result.score.toFixed(1)}đ lên phòng thách đấu ${s.challenge_code || ''}! (+${xpGain} XP)`, 'success', 4800);
+      }
+    } else if (s.result.xpInfo.capped) {
+      showToast(`Bạn đã chạm trần 500 XP hôm nay! Nhận +${xpGain} XP.`, 'info', 4800);
+    } else if (s.result.wrongCount + s.result.skippedCount > 0) {
+      showToast(`Đã chấm ${s.result.score.toFixed(1)}đ (+${xpGain} XP). Câu chưa đúng được lưu vào Sổ tay.`, 'info', 4200);
+    } else {
+      showToast(`Xuất sắc 100%! Nhận +${xpGain} XP (Combo max x${s.result.xpInfo.maxCombo})!`, 'success', 4800);
+    }
+  } catch (err) {
+    showToast(err.message || 'Không thể nộp bài lúc này.', 'error', 5000);
+    startExamClock();
+  } finally {
+    isSubmitting = false;
+    [submitBtn, paletteBtn, finishBtn].forEach((b) => { if (b) b.disabled = false; });
+  }
+
+  triggerRender();
+}
+
+export function renderExamView() {
+  const s = state.activeExam;
+  if (!s || !Array.isArray(s.questions) || s.questions.length === 0) {
+    return `
+      <div class="card empty-state">
+        <div class="empty-icon">${icon('book', 26)}</div>
+        <p class="empty-title">Chưa có phiên làm bài nào đang mở</p>
+        <p class="empty-desc">Hãy chọn một đề thi hoặc luyện theo chuyên đề để bắt đầu.</p>
+        <button class="btn btn-primary mt-2" id="back-to-practice-empty">Chọn đề luyện ngay</button>
+      </div>
+    `;
+  }
+
+  if (s.submitted && s.result) {
+    return renderExamResults(s);
+  }
+
+  const answeredCount = s.questions.filter((item) => isQuestionAnswered(item, s.answers[item.id])).length;
+  const progressPct = Math.round((answeredCount / s.questions.length) * 100);
+  const timerValue = s.durationSeconds > 0 ? s.remainingSeconds : s.elapsedSeconds;
+  const liveCombo = computeLiveCombo(s);
+
+  return `
+    <div class="exam-room-header">
+      <div class="flex items-center gap-3" style="min-width:0;flex:1;">
+        <button class="btn btn-ghost btn-sm" id="exit-exam-btn" title="Thoát phòng thi">${icon('arrowLeft', 16)} Thoát</button>
+        <div style="min-width:0;">
+          <div class="fw-700" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:440px;">${escapeHtml(s.title)}</div>
+          <div class="flex items-center gap-2 text-xs text-muted flex-wrap">
+            <span id="exam-progress-text">Đã trả lời ${answeredCount}/${s.questions.length} câu (${progressPct}%)</span>
+            ${s.instantFeedback ? `<span class="badge badge-info" style="padding:1px 7px;font-size:10.5px;">Xem giải ngay (không tính BXH)</span>` : ''}
+            <span id="exam-combo-slot">${liveCombo >= 2 ? `<span class="combo-pill">🔥 Combo x${liveCombo}</span>` : ''}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="badge badge-warning" id="exam-afk-badge" style="display:${isAfkNow ? 'inline-flex' : 'none'};" title="Không có thao tác > 60s hoặc rời tab — tạm dừng tính giờ học">
+          AFK • Dừng tính giờ học
+        </span>
+        <div class="exam-timer ${s.durationSeconds > 0 && s.remainingSeconds <= 60 ? 'urgent' : ''}" title="Thời gian tập trung tính giờ học: ${formatDuration(s.activeSeconds || 0)}">
+          ${icon('clock', 16)}
+          <span id="exam-timer-display">${formatDuration(s.durationSeconds > 0 ? timerValue : (s.activeSeconds || 0))}</span>
+        </div>
+        <button class="btn btn-primary" id="submit-exam-btn">${icon('check', 16)} Nộp bài</button>
+      </div>
+    </div>
+
+    <div class="progress-track mb-4" style="height:6px;">
+      <div class="progress-fill" id="exam-progress-fill" style="width:${progressPct}%;"></div>
+    </div>
+
+    <div class="exam-layout">
+      <div class="question-stage" id="question-stage">
+        <div class="card question-card" id="exam-question-card">
+          ${renderQuestionCardInner(s)}
+        </div>
       </div>
 
       <aside class="card palette-card">
         <div class="flex items-center justify-between">
           <h3 class="section-title">Danh sách câu hỏi</h3>
-          <span class="badge badge-neutral">${answeredCount}/${s.questions.length}</span>
+          <span class="badge badge-neutral" id="palette-count-badge">${answeredCount}/${s.questions.length}</span>
         </div>
 
         <div class="palette-grid">
@@ -742,6 +912,130 @@ function renderExamResults(s) {
   `;
 }
 
+function goIndex(s, newIdx) {
+  if (!s || isSliding || newIdx === s.currentIndex || newIdx < 0 || newIdx >= s.questions.length) return;
+  const dir = newIdx > s.currentIndex ? 'next' : 'prev';
+  swapQuestionCard(s, dir, newIdx);
+}
+
+function bindQuestionCardEvents(s) {
+  const q = s.questions[s.currentIndex];
+  const card = document.getElementById('exam-question-card');
+  if (!q || !card) return;
+
+  document.getElementById('prev-q-btn')?.addEventListener('click', () => goIndex(s, s.currentIndex - 1));
+  document.getElementById('next-q-btn')?.addEventListener('click', () => goIndex(s, s.currentIndex + 1));
+  document.getElementById('finish-exam-btn')?.addEventListener('click', () => submitExam(false));
+
+  document.getElementById('flag-q-btn')?.addEventListener('click', () => {
+    const idx = s.flags.indexOf(q.id);
+    if (idx >= 0) s.flags.splice(idx, 1);
+    else s.flags.push(q.id);
+    persistActiveExam();
+    updateFlagButtonInPlace(s, q);
+    updateProgressAndPaletteInPlace(s);
+  });
+
+  document.getElementById('bookmark-q-btn')?.addEventListener('click', async () => {
+    const btn = document.getElementById('bookmark-q-btn');
+    const cur = isBookmarked(q.id);
+    const next = await db.toggleBookmark(state.user, q.id, cur);
+    await refreshData();
+    if (btn && btn.isConnected) {
+      btn.style.color = next ? 'var(--warning)' : 'var(--text-muted)';
+      btn.title = next ? 'Bỏ đánh dấu' : 'Lưu vào câu yêu thích';
+      playChoicePop(btn);
+    }
+    showToast(next ? 'Đã lưu câu hỏi vào danh sách đánh dấu.' : 'Đã bỏ đánh dấu câu hỏi.', 'info', 2000);
+  });
+
+  document.getElementById('toggle-hint-btn')?.addEventListener('click', () => {
+    showHint = !showHint;
+    const btn = document.getElementById('toggle-hint-btn');
+    const slot = document.getElementById('hint-box-slot');
+    if (btn) {
+      btn.innerHTML = `${icon('lightbulb', 15)} ${showHint ? 'Ẩn gợi ý' : 'Xem gợi ý'}`;
+      playChoicePop(btn);
+    }
+    if (slot) {
+      slot.innerHTML = showHint ? `<div class="hint-box rich-text"><strong>Gợi ý:</strong> ${renderRichText(q.hint)}</div>` : '';
+    }
+  });
+
+  card.querySelectorAll('[data-pick-opt]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (s.instantFeedback && s.revealed[q.id]) return;
+      s.answers[q.id] = btn.dataset.pickOpt;
+      persistActiveExam();
+      if (s.instantFeedback) {
+        playChoicePop(btn);
+        await revealPracticeQuestion(s, q);
+      } else {
+        card.querySelectorAll('[data-pick-opt]').forEach((b) => b.classList.toggle('selected', b === btn));
+        playChoicePop(btn);
+        updateProgressAndPaletteInPlace(s);
+      }
+    });
+  });
+
+  card.querySelectorAll('[data-pick-tf]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (s.instantFeedback && s.revealed[q.id]) return;
+      s.answers[q.id] = btn.dataset.pickTf;
+      persistActiveExam();
+      if (s.instantFeedback) {
+        playChoicePop(btn);
+        await revealPracticeQuestion(s, q);
+      } else {
+        card.querySelectorAll('[data-pick-tf]').forEach((b) => b.classList.toggle('selected', b === btn));
+        playChoicePop(btn);
+        updateProgressAndPaletteInPlace(s);
+      }
+    });
+  });
+
+  card.querySelectorAll('[data-pick-tf4]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (s.instantFeedback && s.revealed[q.id]) return;
+      const idx = Number(btn.dataset.pickTf4);
+      const val = btn.dataset.val;
+      const parts = getTf4Parts(s.answers[q.id]);
+      parts[idx] = val;
+      s.answers[q.id] = parts.join(',');
+      persistActiveExam();
+
+      btn.closest('.tf4-actions')?.querySelectorAll('[data-pick-tf4]').forEach((b) => {
+        b.classList.toggle('selected', b === btn);
+      });
+      playChoicePop(btn);
+      updateProgressAndPaletteInPlace(s);
+
+      if (s.instantFeedback && parts.every((p) => p === 'T' || p === 'F')) {
+        await revealPracticeQuestion(s, q);
+      } else if (s.instantFeedback) {
+        updateRevealSlotInPlace(s, q);
+      }
+    });
+  });
+
+  document.getElementById('short-answer-input')?.addEventListener('input', (e) => {
+    s.answers[q.id] = e.target.value;
+    persistActiveExam();
+    updateProgressAndPaletteInPlace(s);
+  });
+  document.getElementById('short-answer-input')?.addEventListener('keydown', async (e) => {
+    if (e.key === 'Enter' && s.instantFeedback && !s.revealed[q.id]) {
+      await revealPracticeQuestion(s, q);
+    }
+  });
+  document.getElementById('check-short-btn')?.addEventListener('click', async () => {
+    await revealPracticeQuestion(s, q);
+  });
+  document.getElementById('reveal-now-btn')?.addEventListener('click', async () => {
+    await revealPracticeQuestion(s, q);
+  });
+}
+
 export function bindExamEvents() {
   const s = state.activeExam;
   document.getElementById('back-to-practice-empty')?.addEventListener('click', () => navigate('practice'));
@@ -805,15 +1099,7 @@ export function bindExamEvents() {
 
   // Active exam mode
   startExamClock();
-  const q = s.questions[s.currentIndex];
-
-  const goIndex = (newIdx) => {
-    if (newIdx < 0 || newIdx >= s.questions.length) return;
-    s.currentIndex = newIdx;
-    showHint = false;
-    persistActiveExam();
-    triggerRender();
-  };
+  bindQuestionCardEvents(s);
 
   document.getElementById('exit-exam-btn')?.addEventListener('click', async () => {
     const ok = await confirmDialog({
@@ -831,106 +1117,44 @@ export function bindExamEvents() {
 
   document.getElementById('submit-exam-btn')?.addEventListener('click', () => submitExam(false));
   document.getElementById('palette-submit-btn')?.addEventListener('click', () => submitExam(false));
-  document.getElementById('finish-exam-btn')?.addEventListener('click', () => submitExam(false));
-
-  document.getElementById('prev-q-btn')?.addEventListener('click', () => goIndex(s.currentIndex - 1));
-  document.getElementById('next-q-btn')?.addEventListener('click', () => goIndex(s.currentIndex + 1));
 
   document.querySelectorAll('[data-jump-q]').forEach((btn) => {
-    btn.addEventListener('click', () => goIndex(Number(btn.dataset.jumpQ)));
-  });
-
-  document.getElementById('flag-q-btn')?.addEventListener('click', () => {
-    const idx = s.flags.indexOf(q.id);
-    if (idx >= 0) s.flags.splice(idx, 1);
-    else s.flags.push(q.id);
-    persistActiveExam();
-    triggerRender();
-  });
-
-  document.getElementById('bookmark-q-btn')?.addEventListener('click', async () => {
-    const cur = isBookmarked(q.id);
-    const next = await db.toggleBookmark(state.user, q.id, cur);
-    await refreshData();
-    showToast(next ? 'Đã lưu câu hỏi vào danh sách đánh dấu.' : 'Đã bỏ đánh dấu câu hỏi.', 'info', 2000);
-    triggerRender();
-  });
-
-  document.getElementById('toggle-hint-btn')?.addEventListener('click', () => {
-    showHint = !showHint;
-    triggerRender();
-  });
-
-  document.querySelectorAll('[data-pick-opt]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      s.answers[q.id] = btn.dataset.pickOpt;
-      persistActiveExam();
-      if (s.instantFeedback) await revealPracticeQuestion(s, q);
-      else triggerRender();
-    });
-  });
-
-  document.querySelectorAll('[data-pick-tf]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      s.answers[q.id] = btn.dataset.pickTf;
-      persistActiveExam();
-      if (s.instantFeedback) await revealPracticeQuestion(s, q);
-      else triggerRender();
-    });
-  });
-
-  document.querySelectorAll('[data-pick-tf4]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const idx = Number(btn.dataset.pickTf4);
-      const val = btn.dataset.val;
-      const parts = getTf4Parts(s.answers[q.id]);
-      parts[idx] = val;
-      s.answers[q.id] = parts.join(',');
-      persistActiveExam();
-      if (s.instantFeedback && parts.every((p) => p === 'T' || p === 'F')) {
-        await revealPracticeQuestion(s, q);
-      } else {
-        triggerRender();
-      }
-    });
-  });
-
-  document.getElementById('short-answer-input')?.addEventListener('input', (e) => {
-    s.answers[q.id] = e.target.value;
-    persistActiveExam();
-  });
-  document.getElementById('short-answer-input')?.addEventListener('keydown', async (e) => {
-    if (e.key === 'Enter' && s.instantFeedback && !s.revealed[q.id]) {
-      await revealPracticeQuestion(s, q);
-    }
-  });
-  document.getElementById('check-short-btn')?.addEventListener('click', async () => {
-    await revealPracticeQuestion(s, q);
-  });
-  document.getElementById('reveal-now-btn')?.addEventListener('click', async () => {
-    await revealPracticeQuestion(s, q);
+    btn.addEventListener('click', () => goIndex(s, Number(btn.dataset.jumpQ)));
   });
 
   keyHandlerBound = async (e) => {
-    if (state.route !== 'exam' || !state.activeExam || state.activeExam.submitted) return;
+    const cur = state.activeExam;
+    if (state.route !== 'exam' || !cur || cur.submitted) return;
     const tag = (e.target?.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-    if (e.key === 'ArrowRight') goIndex(s.currentIndex + 1);
-    else if (e.key === 'ArrowLeft') goIndex(s.currentIndex - 1);
+    const curQ = cur.questions[cur.currentIndex];
+    if (!curQ) return;
+
+    if (e.key === 'ArrowRight') goIndex(cur, cur.currentIndex + 1);
+    else if (e.key === 'ArrowLeft') goIndex(cur, cur.currentIndex - 1);
     else if (e.key.toLowerCase() === 'f') {
-      const i = s.flags.indexOf(q.id);
-      if (i >= 0) s.flags.splice(i, 1);
-      else s.flags.push(q.id);
+      const i = cur.flags.indexOf(curQ.id);
+      if (i >= 0) cur.flags.splice(i, 1);
+      else cur.flags.push(curQ.id);
       persistActiveExam();
-      triggerRender();
-    } else if (q.type === 'mcq' && !(s.instantFeedback && s.revealed[q.id])) {
+      updateFlagButtonInPlace(cur, curQ);
+      updateProgressAndPaletteInPlace(cur);
+    } else if (curQ.type === 'mcq' && !(cur.instantFeedback && cur.revealed[curQ.id])) {
       const map = { a: '0', b: '1', c: '2', d: '3', '1': '0', '2': '1', '3': '2', '4': '3' };
       const pick = map[e.key.toLowerCase()];
-      if (pick !== undefined && q.options?.[Number(pick)] !== undefined) {
-        s.answers[q.id] = pick;
+      if (pick !== undefined && curQ.options?.[Number(pick)] !== undefined) {
+        cur.answers[curQ.id] = pick;
         persistActiveExam();
-        if (s.instantFeedback) await revealPracticeQuestion(s, q);
-        else triggerRender();
+        const card = document.getElementById('exam-question-card');
+        const matchedBtn = card?.querySelector(`[data-pick-opt="${pick}"]`);
+        if (cur.instantFeedback) {
+          if (matchedBtn) playChoicePop(matchedBtn);
+          await revealPracticeQuestion(cur, curQ);
+        } else {
+          card?.querySelectorAll('[data-pick-opt]').forEach((b) => b.classList.toggle('selected', b === matchedBtn));
+          if (matchedBtn) playChoicePop(matchedBtn);
+          updateProgressAndPaletteInPlace(cur);
+        }
       }
     }
   };

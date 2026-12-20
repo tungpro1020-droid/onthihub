@@ -23,6 +23,8 @@ import { bindPracticeEvents, renderPracticeView } from './views/practice.js';
 import { bindProgressEvents, renderProgressView } from './views/progress.js';
 import { bindWrongBankEvents, renderWrongBankView } from './views/wrong-bank.js';
 
+let lastRenderedRoute = '';
+
 function renderApp() {
   const root = document.getElementById('app');
   if (!root) return;
@@ -31,6 +33,8 @@ function renderApp() {
   if (state.route !== 'flashcards') cleanupFlashcards();
 
   if (!state.user) {
+    lastRenderedRoute = 'auth';
+    document.body.classList.remove('in-exam-room');
     root.innerHTML = renderAuthView();
     bindAuthEvents();
     renderPomodoro();
@@ -38,6 +42,14 @@ function renderApp() {
     syncFloatingLatex();
     return;
   }
+
+  document.body.classList.toggle(
+    'in-exam-room',
+    Boolean(state.route === 'exam' && state.activeExam && !state.activeExam.submitted),
+  );
+
+  const routeChanged = lastRenderedRoute !== state.route;
+  lastRenderedRoute = state.route;
 
   let viewHtml = '';
   let bindFn = null;
@@ -82,7 +94,7 @@ function renderApp() {
       break;
   }
 
-  root.innerHTML = renderShell(viewHtml);
+  root.innerHTML = renderShell(viewHtml, routeChanged);
   bindShellEvents();
   if (typeof bindFn === 'function') bindFn();
   renderPomodoro();

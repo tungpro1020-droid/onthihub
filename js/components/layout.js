@@ -1,5 +1,6 @@
 import {
   bindSeasonPickerEvents,
+  renderAppAtmosphere,
   renderSeasonPicker,
   renderTopbarLights,
   SANTA_HAT_SVG,
@@ -33,7 +34,7 @@ const ROUTE_TITLES = {
   admin: 'Quản trị đề thi',
 };
 
-export function renderShell(innerHtml) {
+export function renderShell(innerHtml, animateEnter = true) {
   const user = state.user;
   const wrongCount = getDueWrongCount();
   const dueCards = getDueFlashcardsCount();
@@ -52,6 +53,7 @@ export function renderShell(innerHtml) {
 
   return `
     <div class="app-shell">
+      ${renderAppAtmosphere()}
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
       <aside class="sidebar" id="app-sidebar" aria-label="Điều hướng chính">
         <a href="#/dashboard" class="sidebar-brand">
@@ -128,7 +130,7 @@ export function renderShell(innerHtml) {
           ${renderTopbarLights()}
         </header>
 
-        <main class="main-content view-enter">
+        <main class="main-content ${animateEnter ? 'view-enter' : ''}">
           ${innerHtml}
         </main>
       </div>
