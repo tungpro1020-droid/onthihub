@@ -32,7 +32,7 @@ Tất cả mốc thời gian/ngày tính theo **giờ Việt Nam (`Asia/Ho_Chi_M
 | **Câu sai (có trả lời)** | **+1 XP** (tối đa 1 lần/câu/ngày, giảm còn 0,3 XP ngày sau) | `submit_exam_attempt()` (`v_q_base`) |
 | **Thưởng hoàn thành (+25) & 10/10 (+40)** | Chỉ trao khi: **không xem giải ngay**, trả lời **≥50% câu**, thời gian **≥ max(20s, 5s × số câu)**, **không xem đáp án câu đó trong 24h gần nhất**, và là **lần đầu làm đề** (hoặc bài theo dạng đủ chất lượng) | `submit_exam_attempt()` (`v_completion_bonus`, `v_perfect_bonus`) |
 | **Chế độ Xem giải ngay (`instantFeedback`)** | Tối đa **50% XP** cơ bản, **0 Combo**, **0 thưởng hoàn thành / tuyệt đối**, **không tính BXH / Điểm TB / Thách đấu**, và tự ghi log `practice_reveals` 24h để chặn mẹo *xem ở tab 1 → thi thật ở tab 2* | `check_practice_answer()` + `submit_exam_attempt()` |
-| **Trần XP mỗi ngày** | **500 XP / ngày** toàn hệ thống (riêng Flashcard tối đa **150 XP / ngày**) | `private.add_capped_xp()` |
+| **Trần XP mỗi ngày** | **2.000 XP / ngày** toàn hệ thống (riêng Flashcard tối đa **150 XP / ngày**) | `private.add_capped_xp()` (`raise_daily_xp_cap_to_2000`) & `DAILY_XP_CAP` |
 | **Cooldown nộp bài** | Cách nhau **≥20 giây** (bài thường) / **≥5 giây** (xem giải ngay); mỗi `session_id` chỉ nộp được **1 lần** (chống bấm đúp / 2 tab) | `submit_exam_attempt()` |
 | **Phút học thực tế (`minutes_spent`)** | Tính bằng đồng hồ server (`NOW() - started_at`): `< 60 giây` = **0 phút**, có trần theo thời lượng đề (hoặc `3 phút/câu` nếu không bấm giờ) | `submit_exam_attempt()` |
 | **Flashcard SM-2** | Chỉ cộng `+3 XP` & `+1 thẻ` khi thẻ **đến hạn (`due_at <= NOW()`)**, đánh giá **Khó/Tốt/Dễ (`≥2`)**, bộ thẻ có **≥3 thẻ**, cộng **1 phút học / 6 thẻ đến hạn** | `submit_flashcard_review()` |
@@ -62,4 +62,4 @@ Tất cả mốc thời gian/ngày tính theo **giờ Việt Nam (`Asia/Ho_Chi_M
 ## 4. Lưu ý vận hành còn lại (phía cấu hình ngoài code)
 - **Bật lại Confirm email + Custom SMTP** (Resend / Brevo) trong **Supabase → Authentication** khi mở web cho lớp đông để tránh tạo hàng loạt email ảo cày phòng thách đấu.
 - **Định kỳ kiểm tra Supabase Dashboard → Database → Advisors** nếu bạn thêm bảng mới sau này.
-- Nếu muốn đổi số liệu (vd: trần `500 XP/ngày` → `800 XP/ngày`, cooldown `20s` → `10s`, lặp lại ngày khác `30%` → `50%`, hay bộ Flashcard tối thiểu `3` thẻ), chỉ cần nhắn mình hoặc chỉnh trực tiếp các hằng số ghi ở bảng Mục 2!
+- Nếu muốn đổi số liệu (vd: trần `2.000 XP/ngày` → `3.000 XP/ngày`, cooldown `20s` → `10s`, lặp lại ngày khác `30%` → `50%`, hay bộ Flashcard tối thiểu `3` thẻ), chỉ cần nhắn mình hoặc chỉnh trực tiếp các hằng số ghi ở bảng Mục 2!

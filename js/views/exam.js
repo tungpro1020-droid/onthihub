@@ -1,6 +1,6 @@
 import { renderProgressRing } from '../charts.js';
 import * as db from '../db.js';
-import { getCodeforcesRank, getTierByXp } from '../gamification.js';
+import { DAILY_XP_CAP, getCodeforcesRank, getTierByXp } from '../gamification.js';
 import { icon } from '../icons.js';
 import { escapeHtml, renderRichText } from '../math.js';
 import {
@@ -660,7 +660,7 @@ async function submitExam(skipConfirm = false) {
         showToast(`Đã ghi nhận ${s.result.score.toFixed(1)}đ lên phòng thách đấu ${s.challenge_code || ''}! (+${xpGain} XP)`, 'success', 4800);
       }
     } else if (s.result.xpInfo.capped) {
-      showToast(`Bạn đã chạm trần 500 XP hôm nay! Nhận +${xpGain} XP.`, 'info', 4800);
+      showToast(`Bạn đã chạm trần ${DAILY_XP_CAP.toLocaleString('vi-VN')} XP hôm nay! Nhận +${xpGain} XP.`, 'info', 4800);
     } else if (s.result.wrongCount + s.result.skippedCount > 0) {
       showToast(`Đã chấm ${s.result.score.toFixed(1)}đ (+${xpGain} XP). Câu chưa đúng được lưu vào Sổ tay.`, 'info', 4200);
     } else {
@@ -820,7 +820,7 @@ function renderExamResults(s) {
             ${xpInfo?.completionBonus > 0 ? `<span class="text-xs fw-700 text-primary">Hoàn thành: +${xpInfo.completionBonus}</span>` : ''}
             ${xpInfo?.perfectBonus > 0 ? `<span class="text-xs fw-700 text-success">🎯 Điểm tuyệt đối: +${xpInfo.perfectBonus}</span>` : ''}
             ${xpInfo?.reviewBonus > 0 ? `<span class="text-xs fw-700 text-primary">🛡️ Sửa sai: +${xpInfo.reviewBonus}</span>` : ''}
-            ${xpInfo?.capped ? `<span class="text-xs fw-700 text-danger">Đã chạm trần 500 XP/ngày</span>` : ''}
+            ${xpInfo?.capped ? `<span class="text-xs fw-700 text-danger">Đã chạm trần ${DAILY_XP_CAP.toLocaleString('vi-VN')} XP/ngày</span>` : ''}
           </div>
         ` : ''}
         <div class="flex gap-2 flex-wrap">

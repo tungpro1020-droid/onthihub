@@ -2,6 +2,7 @@ import { renderCodeforcesRatingChart } from '../charts.js';
 import * as db from '../db.js';
 import {
   CF_RANKS,
+  DAILY_XP_CAP,
   daysLeftInSeason,
   formatSeasonLabel,
   formatStudyHours,
@@ -367,7 +368,7 @@ function openTierGuideModal() {
           • <strong>Combo</strong> đúng liên tiếp ≥3 / ≥5 / ≥10 câu: thưởng <strong>+5 / +10 / +15 XP/câu</strong><br/>
           • Hoàn thành đề thi lần đầu (≥50% câu, đủ thời gian): <strong>+25 XP</strong> • Đạt 10/10: thưởng thêm <strong>+40 XP</strong><br/>
           • <strong>Làm lại cùng câu hỏi:</strong> lần đầu <strong>100% XP</strong>, ngày hôm sau <strong>30% XP</strong>, làm lại trong cùng ngày <strong>0 XP</strong><br/>
-          • <strong>Trần XP mỗi ngày:</strong> tối đa <strong>500 XP/ngày</strong> (Flashcard đến hạn & bộ ≥3 thẻ: tối đa <strong>150 XP/ngày</strong>)<br/>
+          • <strong>Trần XP mỗi ngày:</strong> tối đa <strong>${DAILY_XP_CAP.toLocaleString('vi-VN')} XP/ngày</strong> (Flashcard đến hạn & bộ ≥3 thẻ: tối đa <strong>150 XP/ngày</strong>)<br/>
           • <strong>Diệt câu sai:</strong> thưởng <strong>+10 XP/câu</strong> (1 lần duy nhất) khi làm đúng lại sau <strong>≥6 giờ</strong><br/>
           • <strong>Pomodoro:</strong> xác thực thời gian thực ở máy chủ (tối đa <strong>8 phiên/ngày</strong>)<br/>
           • <strong>Chế độ Xem giải ngay:</strong> giảm XP (50% tối đa), không tính <strong>Điểm TB / BXH / điểm tuyệt đối</strong><br/>

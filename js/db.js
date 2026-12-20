@@ -17,6 +17,7 @@ import {
 } from './seed-data.js';
 import {
   currentSeasonKey,
+  DAILY_XP_CAP,
   generateChallengeCode,
   getPublicDisplayName,
   MAX_STREAK_SHIELDS,
@@ -772,7 +773,7 @@ export async function submitExamAttemptServer(user, sessionState, answers = {}) 
   }
 
   const rawXp = Math.round(baseXp + comboXp) + completionBonus + perfectBonus + reviewBonus;
-  const rem = Math.max(0, 500 - db._dailyXp[dayKey].xp_earned);
+  const rem = Math.max(0, DAILY_XP_CAP - db._dailyXp[dayKey].xp_earned);
   const awardedXp = Math.min(rawXp, rem);
   db._dailyXp[dayKey].xp_earned += awardedXp;
 

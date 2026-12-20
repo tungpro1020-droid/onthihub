@@ -2,6 +2,7 @@
  * Floating Pomodoro Focus Timer with Web Audio chime & study session logging
  */
 import * as db from '../db.js';
+import { DAILY_XP_CAP } from '../gamification.js';
 import { icon } from '../icons.js';
 import { state, refreshData } from '../store.js';
 import { showToast } from '../toast.js';
@@ -97,7 +98,7 @@ async function onComplete() {
       if (res?.daily_limit_reached) {
         showToast(`Hoàn thành phiên ${preset.minutes}p! (Đã đạt giới hạn 8 phiên nhận XP/ngày).`, 'info', 5000);
       } else {
-        showToast(`Hoàn thành ${preset.minutes} phút tập trung! Nhận +${Number(res?.xp_awarded || 0)} XP${res?.capped ? ' (đã chạm trần 500 XP/ngày)' : ''}.`, 'success', 5000);
+        showToast(`Hoàn thành ${preset.minutes} phút tập trung! Nhận +${Number(res?.xp_awarded || 0)} XP${res?.capped ? ` (đã chạm trần ${DAILY_XP_CAP.toLocaleString('vi-VN')} XP/ngày)` : ''}.`, 'success', 5000);
       }
     } catch (err) {
       showToast(err.message || 'Không thể ghi nhận phiên Pomodoro.', 'warning', 4500);

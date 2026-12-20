@@ -1,6 +1,7 @@
 /**
  * Zero-dependency crisp SVG charts for Dashboard & Progress analytics
  */
+import { DAILY_XP_CAP } from './gamification.js';
 import { escapeHtml } from './math.js';
 
 export function renderProgressRing(percent, size = 78, stroke = 7, color = '#FFFFFF', trackColor = 'rgba(255,255,255,0.24)', label = '') {
@@ -349,6 +350,6 @@ export function renderXpHistoryChart(xpPoints) {
       </circle>
       ${labelsSvg}
     </svg>
-    <div class="text-xs text-muted mt-2">Đường tím: Tổng XP tích lũy • Cột mờ: XP kiếm được từng ngày (trần 500 XP/ngày).</div>
+    <div class="text-xs text-muted mt-2">Đường tím: Tổng XP tích lũy • Cột mờ: XP kiếm được từng ngày (trần ${DAILY_XP_CAP.toLocaleString('vi-VN')} XP/ngày).</div>
   `;
 }

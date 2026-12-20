@@ -8,6 +8,7 @@
 
 import { escapeHtml } from './math.js';
 
+export const DAILY_XP_CAP = 2000;
 export const SHIELD_COST_XP = 150;
 export const MAX_STREAK_SHIELDS = 3;
 
@@ -67,11 +68,11 @@ export function renderCfHandle(name, rating = 1200, ratedCount = 1, extraClass =
 
 export const TIERS = [
   { id: 'bronze', name: 'Đồng', minXp: 0, color: '#B45309', bg: '#FEF3C7', emoji: '🥉' },
-  { id: 'silver', name: 'Bạc', minXp: 300, color: '#475569', bg: '#E2E8F0', emoji: '🥈' },
-  { id: 'gold', name: 'Vàng', minXp: 800, color: '#CA8A04', bg: '#FEF9C3', emoji: '🥇' },
-  { id: 'platinum', name: 'Bạch Kim', minXp: 1500, color: '#0284C7', bg: '#E0F2FE', emoji: '💠' },
-  { id: 'diamond', name: 'Kim Cương', minXp: 2500, color: '#7C3AED', bg: '#EDE9FE', emoji: '💎' },
-  { id: 'master', name: 'Cao Thủ', minXp: 4000, color: '#E11D48', bg: '#FFE4E6', emoji: '👑' },
+  { id: 'silver', name: 'Bạc', minXp: 1500, color: '#475569', bg: '#E2E8F0', emoji: '🥈' },
+  { id: 'gold', name: 'Vàng', minXp: 4000, color: '#CA8A04', bg: '#FEF9C3', emoji: '🥇' },
+  { id: 'platinum', name: 'Bạch Kim', minXp: 8500, color: '#0284C7', bg: '#E0F2FE', emoji: '💠' },
+  { id: 'diamond', name: 'Kim Cương', minXp: 15000, color: '#7C3AED', bg: '#EDE9FE', emoji: '💎' },
+  { id: 'master', name: 'Cao Thủ', minXp: 25000, color: '#E11D48', bg: '#FFE4E6', emoji: '👑' },
 ];
 
 export const LEADERBOARD_CATEGORIES = [
