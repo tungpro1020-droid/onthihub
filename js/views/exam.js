@@ -15,10 +15,14 @@ import {
 } from '../store.js';
 import { confirmDialog, showToast } from '../toast.js';
 import {
+  calculateExamScore,
   checkAnswer,
   difficultyLabel,
+  evaluateQuestion,
   formatAnswerText,
   formatDuration,
+  getTf4Parts,
+  isQuestionAnswered,
   questionTypeLabel,
 } from '../utils.js';
 
@@ -105,10 +109,7 @@ async function submitExam(skipConfirm = false) {
   const s = state.activeExam;
   if (!s || s.submitted) return;
 
-  const answeredCount = s.questions.filter((q) => {
-    const a = s.answers[q.id];
-    return a !== undefined && a !== null && String(a).trim() !== '';
-  }).length;
+  const answeredCount = s.questions.filter((q) => isQuestionAnswered(q, s.answers[q.id])).length;
   const unanswered = s.questions.length - answeredCount;
 
   if (!skipConfirm) {
@@ -132,21 +133,21 @@ async function submitExam(skipConfirm = false) {
 
   for (const q of s.questions) {
     const ans = s.answers[q.id];
-    const hasAns = ans !== undefined && ans !== null && String(ans).trim() !== '';
-    if (!hasAns) {
+    const evalRes = evaluateQuestion(q, ans);
+    if (!evalRes.partialAnswered) {
       skippedCount += 1;
       wrongResults.push({ question_id: q.id, user_answer: '' });
-    } else if (checkAnswer(q, ans)) {
+    } else if (evalRes.isCorrect) {
       correctCount += 1;
       correctIds.push(q.id);
     } else {
       wrongCount += 1;
-      wrongResults.push({ question_id: q.id, user_answer: String(ans) });
+      wrongResults.push({ question_id: q.id, user_answer: String(ans ?? '') });
     }
   }
 
   const total = s.questions.length;
-  const score = total > 0 ? (correctCount / total) * 10 : 0;
+  const { score } = calculateExamScore(s.questions, s.answers);
   const durationSec = Math.max(1, Math.floor((Date.now() - s.startedAt) / 1000));
   const xpInfo = calculateAttemptXpBreakdown(s.questions, s.answers, s.mode);
   const prevTier = getTierByXp(state.user?.xp_season || 0);
@@ -240,10 +241,7 @@ export function renderExamView() {
   const isCorrect = isRevealed && checkAnswer(q, userAns);
   const flagged = s.flags.includes(q.id);
   const bookmarked = isBookmarked(q.id);
-  const answeredCount = s.questions.filter((item) => {
-    const a = s.answers[item.id];
-    return a !== undefined && a !== null && String(a).trim() !== '';
-  }).length;
+  const answeredCount = s.questions.filter((item) => isQuestionAnswered(item, s.answers[item.id])).length;
   const progressPct = Math.round((answeredCount / s.questions.length) * 100);
   const timerValue = s.durationSeconds > 0 ? s.remainingSeconds : s.elapsedSeconds;
   let liveCombo = 0;
@@ -329,6 +327,38 @@ export function renderExamView() {
               `;
             }).join('')}
           </div>
+        ` : q.type === 'tf4' ? `
+          <div class="text-xs text-muted mb-2">Thang điểm chuẩn Bộ GD&ĐT: đúng 1 ý <strong>0,1đ</strong> • 2 ý <strong>0,25đ</strong> • 3 ý <strong>0,5đ</strong> • 4 ý <strong>1,0đ</strong></div>
+          <div class="tf4-list">
+            ${(() => {
+              const actual = getTf4Parts(userAns);
+              const expected = getTf4Parts(q.correct_answer);
+              return (q.options || []).slice(0, 4).map((stmt, idx) => {
+                const picked = actual[idx];
+                const rightVal = expected[idx];
+                const okSub = isRevealed && picked === rightVal;
+                const rowCls = isRevealed ? (okSub ? 'row-correct' : 'row-wrong') : '';
+                return `
+                  <div class="tf4-row ${rowCls}">
+                    <div class="tf4-statement">
+                      <span class="tf4-key">${'abcd'[idx]}</span>
+                      <div class="rich-text" style="flex:1;">${renderRichText(stmt)}</div>
+                    </div>
+                    <div class="tf4-actions">
+                      <button type="button" class="tf4-pill ${isRevealed ? (rightVal === 'T' ? 'correct' : (picked === 'T' ? 'wrong' : '')) : (picked === 'T' ? 'selected' : '')}"
+                        data-pick-tf4="${idx}" data-val="T" ${isRevealed ? 'disabled' : ''}>Đúng</button>
+                      <button type="button" class="tf4-pill ${isRevealed ? (rightVal === 'F' ? 'correct' : (picked === 'F' ? 'wrong' : '')) : (picked === 'F' ? 'selected' : '')}"
+                        data-pick-tf4="${idx}" data-val="F" ${isRevealed ? 'disabled' : ''}>Sai</button>
+                    </div>
+                  </div>
+                `;
+              }).join('');
+            })()}
+          </div>
+          ${isRevealed ? (() => {
+            const ev = evaluateQuestion(q, userAns, true);
+            return `<div class="mt-2 text-sm fw-700 ${ev.isCorrect ? 'text-success' : 'text-warning'}">Đúng ${ev.correctSubs}/4 ý → +${ev.earnedPoints.toFixed(2).replace(/\.?0+$/, '')} điểm</div>`;
+          })() : ''}
         ` : q.type === 'tf' ? `
           <div class="tf-grid">
             ${[
@@ -372,7 +402,7 @@ export function renderExamView() {
           </div>
         ` : ''}
 
-        ${s.instantFeedback && !isRevealed && q.type !== 'short' && userAns !== undefined ? `
+        ${s.instantFeedback && !isRevealed && q.type !== 'short' && (q.type === 'tf4' ? getTf4Parts(userAns).some(Boolean) : userAns !== undefined) ? `
           <div class="mt-3">
             <button class="btn btn-soft btn-sm" id="reveal-now-btn">${icon('eye', 15)} Kiểm tra đáp án & Xem lời giải</button>
           </div>
@@ -415,7 +445,7 @@ export function renderExamView() {
         <div class="palette-grid">
           ${s.questions.map((item, idx) => {
             const a = s.answers[item.id];
-            const hasAns = a !== undefined && a !== null && String(a).trim() !== '';
+            const hasAns = isQuestionAnswered(item, a);
             const rev = s.instantFeedback && s.revealed[item.id];
             const cls = [
               'palette-btn',
@@ -686,6 +716,21 @@ export function bindExamEvents() {
     btn.addEventListener('click', () => {
       s.answers[q.id] = btn.dataset.pickTf;
       if (s.instantFeedback) s.revealed[q.id] = true;
+      persistActiveExam();
+      triggerRender();
+    });
+  });
+
+  document.querySelectorAll('[data-pick-tf4]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.pickTf4);
+      const val = btn.dataset.val;
+      const parts = getTf4Parts(s.answers[q.id]);
+      parts[idx] = val;
+      s.answers[q.id] = parts.join(',');
+      if (s.instantFeedback && parts.every((p) => p === 'T' || p === 'F')) {
+        s.revealed[q.id] = true;
+      }
       persistActiveExam();
       triggerRender();
     });

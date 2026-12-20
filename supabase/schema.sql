@@ -183,7 +183,7 @@ CREATE TABLE IF NOT EXISTS public.questions (
   topic_id TEXT REFERENCES public.topics(id) ON DELETE SET NULL,
   exam_id TEXT REFERENCES public.exams(id) ON DELETE SET NULL,
   question_order INTEGER NOT NULL DEFAULT 0,
-  type TEXT NOT NULL DEFAULT 'mcq' CHECK (type IN ('mcq', 'tf', 'short')),
+  type TEXT NOT NULL DEFAULT 'mcq' CHECK (type IN ('mcq', 'tf', 'tf4', 'short')),
   difficulty TEXT NOT NULL DEFAULT 'medium' CHECK (difficulty IN ('easy', 'medium', 'hard')),
   content TEXT NOT NULL,
   options JSONB NOT NULL DEFAULT '[]'::jsonb,

@@ -169,6 +169,30 @@ export function calculateAttemptXpBreakdown(questions, answers, mode = 'exam') {
   for (const q of questions || []) {
     const a = answers?.[q.id];
     const has = a !== undefined && a !== null && String(a).trim() !== '';
+    if (q.type === 'tf4') {
+      const parse = (raw) => {
+        const str = String(raw ?? '').trim();
+        const toks = str.includes(',') ? str.split(',') : str.split('');
+        return [0, 1, 2, 3].map((i) => {
+          const v = String(toks[i] ?? '').trim().toUpperCase();
+          return v === 'T' || v === 'TRUE' ? 'T' : (v === 'F' || v === 'FALSE' ? 'F' : '');
+        });
+      };
+      const exp = parse(q.correct_answer);
+      const act = parse(a);
+      const matched = [0, 1, 2, 3].filter((i) => act[i] !== '' && act[i] === exp[i]).length;
+      if (matched === 4) {
+        correctCount += 1;
+        curCombo += 1;
+        if (curCombo > maxCombo) maxCombo = curCombo;
+        baseXp += 20;
+        comboXp += curCombo >= 10 ? 15 : curCombo >= 5 ? 10 : curCombo >= 3 ? 5 : 0;
+      } else {
+        curCombo = 0;
+        baseXp += matched * 4 + 2;
+      }
+      continue;
+    }
     let ok = false;
     if (has) {
       if (q.type === 'mcq') ok = String(a).trim() === String(q.correct_answer).trim();

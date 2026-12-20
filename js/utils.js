@@ -98,9 +98,82 @@ export function questionTypeLabel(type) {
   const map = {
     mcq: 'Trắc nghiệm 4 lựa chọn',
     tf: 'Đúng / Sai',
+    tf4: 'Đúng / Sai (4 ý a–d)',
     short: 'Trả lời ngắn',
   };
   return map[type] || 'Trắc nghiệm';
+}
+
+export const TF4_POINTS = [0, 0.1, 0.25, 0.5, 1.0];
+
+export function getTf4Parts(raw) {
+  if (Array.isArray(raw)) {
+    return [0, 1, 2, 3].map((i) => {
+      const v = String(raw[i] ?? '').trim().toUpperCase();
+      return v === 'T' || v === 'TRUE' ? 'T' : (v === 'F' || v === 'FALSE' ? 'F' : '');
+    });
+  }
+  const str = String(raw ?? '').trim();
+  if (!str) return ['', '', '', ''];
+  const tokens = str.includes(',') ? str.split(',') : str.split('');
+  return [0, 1, 2, 3].map((i) => {
+    const v = String(tokens[i] ?? '').trim().toUpperCase();
+    return v === 'T' || v === 'TRUE' ? 'T' : (v === 'F' || v === 'FALSE' ? 'F' : '');
+  });
+}
+
+export function isQuestionAnswered(question, userAnswer) {
+  if (userAnswer === undefined || userAnswer === null) return false;
+  if (question.type === 'tf4') {
+    return getTf4Parts(userAnswer).every((v) => v === 'T' || v === 'F');
+  }
+  return String(userAnswer).trim() !== '';
+}
+
+export function evaluateQuestion(question, userAnswer, useThptWeights = false) {
+  const maxPoints = question.type === 'tf4' ? 1.0 : (useThptWeights ? 0.25 : 1.0);
+  if (question.type === 'tf4') {
+    const expected = getTf4Parts(question.correct_answer);
+    const actual = getTf4Parts(userAnswer);
+    const answeredCount = actual.filter((v) => v === 'T' || v === 'F').length;
+    const matches = [0, 1, 2, 3].map((i) => actual[i] !== '' && actual[i] === expected[i]);
+    const correctSubs = matches.filter(Boolean).length;
+    const earnedPoints = TF4_POINTS[correctSubs] || 0;
+    return {
+      answered: answeredCount === 4,
+      partialAnswered: answeredCount > 0,
+      isCorrect: correctSubs === 4,
+      correctSubs,
+      tf4Matches: matches,
+      earnedPoints,
+      maxPoints: 1.0,
+    };
+  }
+  const answered = userAnswer !== undefined && userAnswer !== null && String(userAnswer).trim() !== '';
+  const isCorrect = answered && checkAnswer(question, userAnswer);
+  return {
+    answered,
+    partialAnswered: answered,
+    isCorrect,
+    correctSubs: isCorrect ? 1 : 0,
+    tf4Matches: null,
+    earnedPoints: isCorrect ? maxPoints : 0,
+    maxPoints,
+  };
+}
+
+export function calculateExamScore(questions, answers) {
+  const hasTf4 = (questions || []).some((q) => q.type === 'tf4');
+  let earned = 0;
+  let maxTotal = 0;
+  for (const q of questions || []) {
+    const res = evaluateQuestion(q, answers?.[q.id], hasTf4);
+    earned += res.earnedPoints;
+    maxTotal += res.maxPoints;
+  }
+  if (maxTotal <= 0) return { score: 0, earned: 0, maxTotal: 0 };
+  const score = Math.min(10, (earned / maxTotal) * 10);
+  return { score: Number(score.toFixed(2)), earned: Number(earned.toFixed(2)), maxTotal: Number(maxTotal.toFixed(2)) };
 }
 
 export function normalizeShortAnswer(val) {
@@ -114,6 +187,11 @@ export function normalizeShortAnswer(val) {
 export function checkAnswer(question, userAnswer) {
   if (userAnswer === undefined || userAnswer === null || String(userAnswer).trim() === '') {
     return false;
+  }
+  if (question.type === 'tf4') {
+    const expected = getTf4Parts(question.correct_answer);
+    const actual = getTf4Parts(userAnswer);
+    return [0, 1, 2, 3].every((i) => actual[i] !== '' && actual[i] === expected[i]);
   }
   if (question.type === 'mcq') {
     return String(userAnswer).trim() === String(question.correct_answer).trim();
@@ -130,6 +208,13 @@ export function checkAnswer(question, userAnswer) {
 }
 
 export function formatAnswerText(question, rawAnswer) {
+  if (question.type === 'tf4') {
+    const parts = getTf4Parts(rawAnswer);
+    if (parts.every((p) => !p)) return 'Chưa trả lời';
+    return ['a', 'b', 'c', 'd']
+      .map((lbl, i) => `${lbl}) ${parts[i] === 'T' ? 'Đúng' : parts[i] === 'F' ? 'Sai' : '—'}`)
+      .join(' • ');
+  }
   if (rawAnswer === undefined || rawAnswer === null || String(rawAnswer).trim() === '') {
     return 'Chưa trả lời';
   }

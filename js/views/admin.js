@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { escapeHtml, renderRichText, stripToPlainPreview } from '../math.js';
 import { getSubjectById, getTopicById, navigate, refreshData, state, triggerRender } from '../store.js';
 import { confirmDialog, openModal, showToast } from '../toast.js';
-import { difficultyLabel, downloadFile, EXAM_TERMS, examTermInfo, parseQuickTextQuestions, questionTypeLabel, uid } from '../utils.js';
+import { difficultyLabel, downloadFile, EXAM_TERMS, examTermInfo, getTf4Parts, parseQuickTextQuestions, questionTypeLabel, uid } from '../utils.js';
 
 let adminTab = 'questions'; // 'questions' | 'exams' | 'bulk' | 'subjects'
 let filterSub = 'all';
@@ -154,7 +154,8 @@ function openQuestionModal(existing = null) {
               <label class="field-label">Dạng câu hỏi</label>
               <select class="select" name="type" id="qm-type">
                 <option value="mcq" ${defaultType === 'mcq' ? 'selected' : ''}>Trắc nghiệm A-D</option>
-                <option value="tf" ${defaultType === 'tf' ? 'selected' : ''}>Đúng / Sai</option>
+                <option value="tf4" ${defaultType === 'tf4' ? 'selected' : ''}>Đúng / Sai (4 ý a–d)</option>
+                <option value="tf" ${defaultType === 'tf' ? 'selected' : ''}>Đúng / Sai (1 ý)</option>
                 <option value="short" ${defaultType === 'short' ? 'selected' : ''}>Trả lời ngắn</option>
               </select>
             </div>
@@ -242,6 +243,39 @@ function openQuestionModal(existing = null) {
               updatePreview();
             });
           });
+        } else if (t === 'tf4') {
+          const parts = getTf4Parts(curCorrect);
+          curCorrect = parts.map((p) => p || 'T').join(',');
+          const updatedParts = curCorrect.split(',');
+          optArea.innerHTML = `
+            <div class="flex-col gap-2">
+              <div class="field-label">4 nhận định a, b, c, d & đáp án Đúng/Sai tương ứng</div>
+              ${[0, 1, 2, 3].map((i) => `
+                <div class="flex items-center gap-2">
+                  <span class="fw-700 text-sm" style="width:20px;">${'abcd'[i]})</span>
+                  <input class="input" data-tf4-text="${i}" value="${escapeHtml(curOpts[i] || '')}" placeholder="Nội dung ý ${'abcd'[i]}" />
+                  <select class="select" data-tf4-ans="${i}" style="width:105px;flex-shrink:0;">
+                    <option value="T" ${updatedParts[i] === 'T' ? 'selected' : ''}>Đúng</option>
+                    <option value="F" ${updatedParts[i] === 'F' ? 'selected' : ''}>Sai</option>
+                  </select>
+                </div>
+              `).join('')}
+            </div>
+          `;
+          optArea.querySelectorAll('[data-tf4-text]').forEach((inp) => {
+            inp.addEventListener('input', () => {
+              curOpts[Number(inp.dataset.tf4Text)] = inp.value;
+              updatePreview();
+            });
+          });
+          optArea.querySelectorAll('[data-tf4-ans]').forEach((sel) => {
+            sel.addEventListener('change', () => {
+              const arr = getTf4Parts(curCorrect).map((p) => p || 'T');
+              arr[Number(sel.dataset.tf4Ans)] = sel.value;
+              curCorrect = arr.join(',');
+              updatePreview();
+            });
+          });
         } else if (t === 'tf') {
           if (curCorrect !== 'true' && curCorrect !== 'false') curCorrect = 'true';
           optArea.innerHTML = `
@@ -287,6 +321,18 @@ function openQuestionModal(existing = null) {
                 </div>
               `).join('')}
             </div>
+          ` : t === 'tf4' ? `
+            <div class="flex-col gap-1 mb-3">
+              ${(() => {
+                const parts = getTf4Parts(curCorrect);
+                return [0, 1, 2, 3].map((i) => `
+                  <div class="card-soft flex justify-between gap-2 items-center" style="padding:8px 10px;">
+                    <span class="rich-text text-sm"><strong>${'abcd'[i]})</strong> ${renderRichText(curOpts[i] || '...')}</span>
+                    <span class="badge ${parts[i] === 'T' ? 'badge-success' : 'badge-danger'}">${parts[i] === 'T' ? 'Đúng' : 'Sai'}</span>
+                  </div>
+                `).join('');
+              })()}
+            </div>
           ` : `
             <div class="card-soft mb-3 text-sm" style="padding:8px 10px;border-color:var(--success);background:var(--success-soft);">
               <strong>Đáp án:</strong> ${escapeHtml(t === 'tf' ? (curCorrect === 'true' ? 'Đúng' : 'Sai') : (curCorrect || '...'))}
@@ -306,7 +352,7 @@ function openQuestionModal(existing = null) {
         topicSel.innerHTML = `<option value="">— Không gắn —</option>` + topics.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join('');
       });
       typeSel.addEventListener('change', () => {
-        curCorrect = typeSel.value === 'mcq' ? '0' : typeSel.value === 'tf' ? 'true' : '';
+        curCorrect = typeSel.value === 'mcq' ? '0' : typeSel.value === 'tf4' ? 'T,T,T,T' : typeSel.value === 'tf' ? 'true' : '';
         renderTypeInputs();
         updatePreview();
       });
@@ -332,7 +378,7 @@ function openQuestionModal(existing = null) {
             type: typeSel.value,
             difficulty: form.difficulty.value,
             content,
-            options: typeSel.value === 'mcq' ? curOpts : [],
+            options: (typeSel.value === 'mcq' || typeSel.value === 'tf4') ? curOpts : [],
             correct_answer: String(curCorrect),
             explanation: form.explanation.value,
             hint: form.hint.value,

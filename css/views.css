@@ -616,6 +616,79 @@
 .tf-btn.correct { border-color: var(--success); background: var(--success-soft); color: var(--success-text); }
 .tf-btn.wrong { border-color: var(--danger); background: var(--danger-soft); color: var(--danger-text); }
 
+/* 4-statement True/False (Chuẩn Bộ GD&ĐT 2025) */
+.tf4-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tf4-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+.tf4-row.row-correct {
+  border-color: var(--success);
+  background: var(--success-soft);
+}
+.tf4-row.row-wrong {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.tf4-statement {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+.tf4-key {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 12.5px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.tf4-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.tf4-pill {
+  padding: 6.5px 13px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border);
+  background: var(--bg);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  transition: all var(--transition-fast);
+}
+.tf4-pill:hover:not(:disabled) { border-color: var(--primary-border); color: var(--text); }
+.tf4-pill.selected { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-text); }
+.tf4-pill.correct { border-color: var(--success); background: var(--success); color: #fff; }
+.tf4-pill.wrong { border-color: var(--danger); background: var(--danger); color: #fff; }
+@media (max-width: 640px) {
+  .tf4-row { flex-direction: column; align-items: stretch; }
+  .tf4-actions { justify-content: flex-end; }
+}
+
 .explanation-box {
   margin-top: 20px;
   padding: 16px 18px;
