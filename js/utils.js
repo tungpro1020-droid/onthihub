@@ -94,6 +94,54 @@ export function examTermInfo(term) {
   return EXAM_TERMS.find((t) => t.id === term) || EXAM_TERMS[4];
 }
 
+export function normalizeSearchText(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizeKeywordsList(raw) {
+  const arr = Array.isArray(raw)
+    ? raw
+    : String(raw ?? '').split(/[,;\r\n]+/);
+  const seen = new Set();
+  const out = [];
+  for (const item of arr) {
+    const clean = String(item ?? '').trim().slice(0, 60);
+    if (!clean) continue;
+    const key = normalizeSearchText(clean) || clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 25) break;
+  }
+  return out;
+}
+
+export function matchesKeywordSearch(rawQuery, fields = []) {
+  const normQuery = normalizeSearchText(rawQuery);
+  if (!normQuery) return true;
+  const hay = normalizeSearchText(fields.flat().filter(Boolean).join(' '));
+  if (!hay) return false;
+  if (hay.includes(normQuery)) return true;
+  const tokens = normQuery.split(' ').filter(Boolean);
+  return tokens.every((tok) => hay.includes(tok));
+}
+
+export function keywordMatchesQuery(keyword, rawQuery) {
+  const normQuery = normalizeSearchText(rawQuery);
+  const normKw = normalizeSearchText(keyword);
+  if (!normQuery || !normKw) return false;
+  if (normKw.includes(normQuery)) return true;
+  const tokens = normQuery.split(' ').filter(Boolean);
+  return tokens.length > 0 && tokens.some((tok) => tok.length >= 2 && normKw.includes(tok));
+}
+
 export function questionTypeLabel(type) {
   const map = {
     mcq: 'Trắc nghiệm 4 lựa chọn',

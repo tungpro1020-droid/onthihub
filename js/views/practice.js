@@ -2,7 +2,13 @@ import { icon } from '../icons.js';
 import { escapeHtml } from '../math.js';
 import { getSubjectById, state, triggerRender } from '../store.js';
 import { showToast } from '../toast.js';
-import { difficultyLabel, shuffle } from '../utils.js';
+import {
+  difficultyLabel,
+  examTermInfo,
+  keywordMatchesQuery,
+  matchesKeywordSearch,
+  shuffle,
+} from '../utils.js';
 import { startExamSession } from './exam.js';
 
 let practiceTab = 'exams'; // 'exams' | 'topics'
@@ -10,7 +16,8 @@ let examSubjectFilter = 'all';
 let examSearch = '';
 
 // Topic builder state
-let topicSubjectId = 'toan';
+let topicSubjectId = 'all';
+let topicSearch = '';
 let selectedTopicIds = new Set();
 let topicDifficulty = 'all';
 let topicCount = 10;
@@ -18,28 +25,71 @@ let topicShuffle = true;
 let topicInstantFeedback = true;
 let topicTimed = false;
 
+function renderKeywordChips(keywords, activeQuery, attrName) {
+  const list = Array.isArray(keywords) ? keywords.filter(Boolean) : [];
+  if (!list.length) return '';
+  return `
+    <div class="keyword-list" aria-label="Từ khóa tìm kiếm">
+      ${list.map((kw) => {
+        const isActive = keywordMatchesQuery(kw, activeQuery);
+        return `<button type="button" class="keyword-chip ${isActive ? 'active' : ''}" ${attrName}="${escapeHtml(kw)}" title="Tìm theo từ khóa: ${escapeHtml(kw)}">#${escapeHtml(kw)}</button>`;
+      }).join('')}
+    </div>
+  `;
+}
+
+function getFilteredTopics() {
+  const inSubject = state.topics.filter((t) => topicSubjectId === 'all' || t.subject_id === topicSubjectId);
+  if (!topicSearch.trim()) return inSubject;
+  return inSubject.filter((t) => {
+    const sub = getSubjectById(t.subject_id);
+    return matchesKeywordSearch(topicSearch, [t.name, t.description, sub?.name, t.keywords || []]);
+  });
+}
+
+function computeMatchingPool(visibleTopics) {
+  const visibleTopicIds = new Set(visibleTopics.map((t) => t.id));
+  const useSearchScope = selectedTopicIds.size === 0 && topicSearch.trim() !== '';
+
+  return state.questions.filter((q) => {
+    if (q.is_published === false && state.user?.role !== 'admin') return false;
+    if (topicSubjectId !== 'all' && q.subject_id !== topicSubjectId) return false;
+    if (selectedTopicIds.size > 0 && !selectedTopicIds.has(q.topic_id)) return false;
+    if (useSearchScope && !visibleTopicIds.has(q.topic_id)) return false;
+    if (topicDifficulty !== 'all' && q.difficulty !== topicDifficulty) return false;
+    return true;
+  });
+}
+
 export function renderPracticeView() {
-  if (!state.subjects.some((s) => s.id === topicSubjectId) && state.subjects[0]) {
-    topicSubjectId = state.subjects[0].id;
+  if (topicSubjectId !== 'all' && !state.subjects.some((s) => s.id === topicSubjectId)) {
+    topicSubjectId = 'all';
   }
 
   const publishedExams = state.exams.filter((e) => e.is_published !== false || state.user?.role === 'admin');
   const filteredExams = publishedExams.filter((e) => {
     if (examSubjectFilter !== 'all' && e.subject_id !== examSubjectFilter) return false;
-    if (examSearch && !e.title.toLowerCase().includes(examSearch.toLowerCase()) && !(e.description || '').toLowerCase().includes(examSearch.toLowerCase())) {
-      return false;
+    if (examSearch.trim()) {
+      const sub = getSubjectById(e.subject_id);
+      const term = examTermInfo(e.exam_term || 'OTHER');
+      const ok = matchesKeywordSearch(examSearch, [
+        e.title,
+        e.description,
+        sub?.name,
+        e.grade_level,
+        e.year ? String(e.year) : '',
+        term.label,
+        term.fullLabel,
+        e.keywords || [],
+      ]);
+      if (!ok) return false;
     }
     return true;
   });
 
-  const subjectTopics = state.topics.filter((t) => t.subject_id === topicSubjectId);
-  const matchingPool = state.questions.filter((q) => {
-    if (q.is_published === false && state.user?.role !== 'admin') return false;
-    if (q.subject_id !== topicSubjectId) return false;
-    if (selectedTopicIds.size > 0 && !selectedTopicIds.has(q.topic_id)) return false;
-    if (topicDifficulty !== 'all' && q.difficulty !== topicDifficulty) return false;
-    return true;
-  });
+  const subjectTopicsAll = state.topics.filter((t) => topicSubjectId === 'all' || t.subject_id === topicSubjectId);
+  const subjectTopics = getFilteredTopics();
+  const matchingPool = computeMatchingPool(subjectTopics);
 
   const bookmarkedCount = state.bookmarks.filter((b) => state.questions.some((q) => q.id === b.question_id)).length;
 
@@ -47,7 +97,7 @@ export function renderPracticeView() {
     <div class="page-header">
       <div>
         <h1 class="page-title">Luyện đề & Giải theo dạng</h1>
-        <p class="page-subtitle">Chọn chế độ thi thử nguyên đề tính giờ hoặc lọc chính xác từng chuyên đề cần củng cố.</p>
+        <p class="page-subtitle">Chọn chế độ thi thử nguyên đề tính giờ hoặc lọc chính xác từng chuyên đề theo từ khóa cần củng cố.</p>
       </div>
       <div class="flex gap-2 items-center flex-wrap">
         ${bookmarkedCount > 0 ? `
@@ -76,9 +126,10 @@ export function renderPracticeView() {
             </button>
           `).join('')}
         </div>
-        <div style="position:relative;min-width:230px;flex:0 1 290px;">
-          <input class="input" id="exam-search-input" value="${escapeHtml(examSearch)}" placeholder="Tìm tên đề thi..." style="padding-left:36px;" />
-          <span style="position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--text-subtle);pointer-events:none;">${icon('search', 16)}</span>
+        <div class="search-box" style="min-width:250px;flex:0 1 320px;">
+          <span class="search-icon">${icon('search', 16)}</span>
+          <input class="input" id="exam-search-input" value="${escapeHtml(examSearch)}" placeholder="Tìm tên đề hoặc từ khóa (vd: chu ki tim)..." />
+          ${examSearch ? `<button type="button" class="search-clear-btn" id="exam-search-clear" title="Xóa tìm kiếm" aria-label="Xóa tìm kiếm">&times;</button>` : ''}
         </div>
       </div>
 
@@ -86,7 +137,10 @@ export function renderPracticeView() {
         <div class="card empty-state">
           <div class="empty-icon">${icon('fileText', 24)}</div>
           <p class="empty-title">Chưa có đề thi phù hợp</p>
-          <p class="empty-desc">Thử đổi bộ lọc môn học hoặc vào Trang Admin để thêm đề thi mới.</p>
+          <p class="empty-desc">Thử đổi từ khóa, bộ lọc môn học hoặc vào Trang Admin để thêm đề thi mới.</p>
+          ${(examSubjectFilter !== 'all' || examSearch) ? `
+            <button class="btn btn-secondary btn-sm mt-2" id="exam-reset-filters-btn">Xóa bộ lọc</button>
+          ` : ''}
         </div>
       ` : `
         <div class="grid grid-3">
@@ -110,6 +164,8 @@ export function renderPracticeView() {
                   <h3 class="exam-card-title">${escapeHtml(exam.title)}</h3>
                   <p class="exam-card-desc mt-2" style="line-height:1.55;">${escapeHtml(exam.description || 'Đề luyện tập kèm đáp án và lời giải chi tiết.').replace(/\r?\n/g, '<br>')}</p>
                 </div>
+
+                ${renderKeywordChips(exam.keywords, examSearch, 'data-exam-kw')}
 
                 <div class="exam-meta">
                   <span>${icon('fileText', 14)} ${qCount} câu</span>
@@ -137,6 +193,7 @@ export function renderPracticeView() {
         <div class="mb-3">
           <div class="field-label mb-2">1. Chọn môn học</div>
           <div class="filter-pills">
+            <button class="filter-pill ${topicSubjectId === 'all' ? 'active' : ''}" data-topic-subject="all">Tất cả môn</button>
             ${state.subjects.map((s) => `
               <button class="filter-pill ${topicSubjectId === s.id ? 'active' : ''}" data-topic-subject="${escapeHtml(s.id)}">
                 ${escapeHtml(s.name)}
@@ -146,25 +203,51 @@ export function renderPracticeView() {
         </div>
 
         <div class="mb-4">
-          <div class="flex items-center justify-between mb-2">
-            <span class="field-label">2. Chọn chuyên đề / dạng bài (bỏ trống = chọn tất cả)</span>
-            ${selectedTopicIds.size > 0 ? `<button class="text-xs text-primary fw-600" id="clear-topics-btn">Bỏ chọn (${selectedTopicIds.size})</button>` : ''}
+          <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
+            <span class="field-label">2. Chọn chuyên đề / dạng bài (bỏ trống = chọn tất cả đang hiển thị)</span>
+            <div class="flex items-center gap-2 flex-wrap">
+              ${subjectTopicsAll.length > 0 ? `<span class="text-xs text-muted">${subjectTopics.length}/${subjectTopicsAll.length} dạng</span>` : ''}
+              ${selectedTopicIds.size > 0 ? `<button type="button" class="text-xs text-primary fw-600" id="clear-topics-btn" style="background:none;border:none;cursor:pointer;padding:0;">Bỏ chọn (${selectedTopicIds.size})</button>` : ''}
+            </div>
           </div>
-          ${subjectTopics.length === 0 ? `
-            <p class="text-sm text-muted">Môn này chưa có chuyên đề nào. Bạn vẫn có thể luyện toàn bộ câu hỏi của môn.</p>
+
+          <div class="search-box mb-3" style="max-width:460px;">
+            <span class="search-icon">${icon('search', 16)}</span>
+            <input class="input" id="topic-search-input" value="${escapeHtml(topicSearch)}" placeholder="Tìm dạng đề / chuyên đề theo tên hoặc từ khóa (vd: quang hop, mach go)..." />
+            ${topicSearch ? `<button type="button" class="search-clear-btn" id="topic-search-clear" title="Xóa tìm kiếm" aria-label="Xóa tìm kiếm">&times;</button>` : ''}
+          </div>
+
+          ${subjectTopicsAll.length === 0 ? `
+            <p class="text-sm text-muted">Môn này chưa có chuyên đề nào. Bạn vẫn có thể chọn "Tất cả môn" hoặc luyện toàn bộ câu hỏi của môn.</p>
+          ` : subjectTopics.length === 0 ? `
+            <div class="card-soft empty-state" style="padding:22px;">
+              <p class="empty-title" style="font-size:15px;">Không tìm thấy dạng bài nào khớp "${escapeHtml(topicSearch)}"</p>
+              <p class="empty-desc">Thử từ khóa khác hoặc bấm xóa tìm kiếm để xem toàn bộ chuyên đề.</p>
+              <button type="button" class="btn btn-secondary btn-sm mt-2" id="topic-search-reset-btn">Xóa tìm kiếm</button>
+            </div>
           ` : `
             <div class="topic-chip-grid">
               ${subjectTopics.map((t) => {
                 const count = state.questions.filter((q) => q.topic_id === t.id).length;
                 const sel = selectedTopicIds.has(t.id);
+                const sub = getSubjectById(t.subject_id);
                 return `
-                  <button class="topic-chip ${sel ? 'selected' : ''}" data-topic-toggle="${escapeHtml(t.id)}">
-                    <div class="topic-check">${sel ? icon('check', 12) : ''}</div>
-                    <div style="min-width:0;">
-                      <div class="fw-700 text-sm">${escapeHtml(t.name)}</div>
-                      <div class="text-xs text-muted">${count} câu hỏi</div>
-                    </div>
-                  </button>
+                  <div class="topic-card ${sel ? 'selected' : ''}">
+                    <button type="button" class="topic-card-main" data-topic-toggle="${escapeHtml(t.id)}" aria-pressed="${sel ? 'true' : 'false'}">
+                      <div class="topic-check">${sel ? icon('check', 12) : ''}</div>
+                      <div style="min-width:0;flex:1;">
+                        <div class="flex items-center gap-1 flex-wrap">
+                          <span class="fw-700 text-sm">${escapeHtml(t.name)}</span>
+                        </div>
+                        <div class="flex items-center gap-2 flex-wrap mt-1 text-xs text-muted">
+                          ${topicSubjectId === 'all' && sub ? `<span class="badge badge-neutral" style="font-size:10.5px;padding:1px 7px;background:${escapeHtml(sub.color)}18;color:${escapeHtml(sub.color)};">${escapeHtml(sub.name)}</span>` : ''}
+                          <span>${count} câu hỏi</span>
+                        </div>
+                        ${t.description ? `<div class="topic-card-desc">${escapeHtml(t.description)}</div>` : ''}
+                      </div>
+                    </button>
+                    ${renderKeywordChips(t.keywords, topicSearch, 'data-topic-kw')}
+                  </div>
                 `;
               }).join('')}
             </div>
@@ -242,8 +325,28 @@ export function bindPracticeEvents() {
     const inp = document.getElementById('exam-search-input');
     if (inp) {
       inp.focus();
-      inp.setSelectionRange(cursorPos, cursorPos);
+      if (typeof cursorPos === 'number') inp.setSelectionRange(cursorPos, cursorPos);
     }
+  });
+
+  document.getElementById('exam-search-clear')?.addEventListener('click', () => {
+    examSearch = '';
+    triggerRender();
+    document.getElementById('exam-search-input')?.focus();
+  });
+
+  document.getElementById('exam-reset-filters-btn')?.addEventListener('click', () => {
+    examSubjectFilter = 'all';
+    examSearch = '';
+    triggerRender();
+  });
+
+  document.querySelectorAll('[data-exam-kw]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const kw = btn.dataset.examKw || '';
+      examSearch = examSearch.trim().toLowerCase() === kw.toLowerCase() ? '' : kw;
+      triggerRender();
+    });
   });
 
   const launchExam = (examId, instantFeedback) => {
@@ -295,6 +398,35 @@ export function bindPracticeEvents() {
       triggerRender();
     });
   });
+
+  document.getElementById('topic-search-input')?.addEventListener('input', (e) => {
+    topicSearch = e.target.value;
+    const cursorPos = e.target.selectionStart;
+    triggerRender();
+    const inp = document.getElementById('topic-search-input');
+    if (inp) {
+      inp.focus();
+      if (typeof cursorPos === 'number') inp.setSelectionRange(cursorPos, cursorPos);
+    }
+  });
+
+  const clearTopicSearch = () => {
+    topicSearch = '';
+    triggerRender();
+    document.getElementById('topic-search-input')?.focus();
+  };
+  document.getElementById('topic-search-clear')?.addEventListener('click', clearTopicSearch);
+  document.getElementById('topic-search-reset-btn')?.addEventListener('click', clearTopicSearch);
+
+  document.querySelectorAll('[data-topic-kw]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const kw = btn.dataset.topicKw || '';
+      topicSearch = topicSearch.trim().toLowerCase() === kw.toLowerCase() ? '' : kw;
+      triggerRender();
+    });
+  });
+
   document.querySelectorAll('[data-topic-toggle]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.topicToggle;
@@ -326,26 +458,29 @@ export function bindPracticeEvents() {
     topicTimed = e.target.checked;
   });
   document.getElementById('start-topic-btn')?.addEventListener('click', () => {
-    let pool = state.questions.filter((q) => {
-      if (q.is_published === false && state.user?.role !== 'admin') return false;
-      if (q.subject_id !== topicSubjectId) return false;
-      if (selectedTopicIds.size > 0 && !selectedTopicIds.has(q.topic_id)) return false;
-      if (topicDifficulty !== 'all' && q.difficulty !== topicDifficulty) return false;
-      return true;
-    });
+    const visibleTopics = getFilteredTopics();
+    let pool = computeMatchingPool(visibleTopics);
     if (!pool.length) {
       showToast('Không có câu hỏi nào phù hợp bộ lọc.', 'warning');
       return;
     }
     if (topicShuffle) pool = shuffle(pool);
     const chosen = pool.slice(0, Math.min(topicCount, pool.length));
-    const sub = getSubjectById(topicSubjectId);
-    const topicLabel = selectedTopicIds.size > 0 ? `${selectedTopicIds.size} chuyên đề` : 'Tổng hợp dạng bài';
+    const uniqueSubIds = [...new Set(chosen.map((q) => q.subject_id).filter(Boolean))];
+    const resolvedSubId = topicSubjectId !== 'all'
+      ? topicSubjectId
+      : (uniqueSubIds.length === 1 ? uniqueSubIds[0] : null);
+    const sub = resolvedSubId ? getSubjectById(resolvedSubId) : null;
+    const topicLabel = selectedTopicIds.size > 0
+      ? `${selectedTopicIds.size} chuyên đề`
+      : topicSearch.trim()
+        ? `từ khóa "${topicSearch.trim()}"`
+        : 'Tổng hợp dạng bài';
     startExamSession({
       mode: 'topic',
       exam_id: null,
-      subject_id: topicSubjectId,
-      title: `Luyện theo dạng: ${sub?.name || ''} (${topicLabel})`,
+      subject_id: resolvedSubId,
+      title: `Luyện theo dạng: ${sub?.name || 'Đa môn'} (${topicLabel})`,
       questions: chosen,
       durationSeconds: topicTimed ? Math.round(chosen.length * 90) : 0,
       instantFeedback: topicInstantFeedback,

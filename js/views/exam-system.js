@@ -2,7 +2,13 @@ import { icon } from '../icons.js';
 import { escapeHtml } from '../math.js';
 import { getSubjectById, navigate, state, triggerRender } from '../store.js';
 import { showToast } from '../toast.js';
-import { difficultyLabel, EXAM_TERMS, examTermInfo } from '../utils.js';
+import {
+  difficultyLabel,
+  EXAM_TERMS,
+  examTermInfo,
+  keywordMatchesQuery,
+  matchesKeywordSearch,
+} from '../utils.js';
 import { startExamSession } from './exam.js';
 
 const GRADE_ORDER = ['Lớp 12', 'Lớp 11', 'Lớp 10', 'Lớp 9'];
@@ -14,6 +20,19 @@ let searchText = '';
 
 function formatMultiline(raw) {
   return escapeHtml(raw || '').replace(/\r?\n/g, '<br>');
+}
+
+function renderKeywordChips(keywords, activeQuery) {
+  const list = Array.isArray(keywords) ? keywords.filter(Boolean) : [];
+  if (!list.length) return '';
+  return `
+    <div class="keyword-list" aria-label="Từ khóa tìm kiếm">
+      ${list.map((kw) => {
+        const isActive = keywordMatchesQuery(kw, activeQuery);
+        return `<button type="button" class="keyword-chip ${isActive ? 'active' : ''}" data-es-kw="${escapeHtml(kw)}" title="Tìm theo từ khóa: ${escapeHtml(kw)}">#${escapeHtml(kw)}</button>`;
+      }).join('')}
+    </div>
+  `;
 }
 
 function getAllGrades(exams) {
@@ -41,10 +60,20 @@ export function renderExamSystemView() {
     if (gradeFilter !== 'all' && g !== gradeFilter) return false;
     if (termFilter !== 'all' && t !== termFilter) return false;
     if (subjectFilter !== 'all' && exam.subject_id !== subjectFilter) return false;
-    if (searchText) {
-      const q = searchText.toLowerCase();
-      const hay = `${exam.title} ${exam.description || ''} ${g} ${examTermInfo(t).label}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+    if (searchText.trim()) {
+      const sub = getSubjectById(exam.subject_id);
+      const term = examTermInfo(t);
+      const ok = matchesKeywordSearch(searchText, [
+        exam.title,
+        exam.description,
+        sub?.name,
+        g,
+        exam.year ? String(exam.year) : '',
+        term.label,
+        term.fullLabel,
+        exam.keywords || [],
+      ]);
+      if (!ok) return false;
     }
     return true;
   });
@@ -67,10 +96,10 @@ export function renderExamSystemView() {
     <div class="page-header">
       <div>
         <h1 class="page-title">Hệ thống đề thi</h1>
-        <p class="page-subtitle">Kho đề kiểm tra phân loại theo từng khối lớp và các kỳ thi (GHK I, CKI, GHK II, CKII).</p>
+        <p class="page-subtitle">Kho đề kiểm tra phân loại theo từng khối lớp, kỳ thi (GHK I, CKI, GHK II, CKII) và từ khóa tìm kiếm nhanh.</p>
       </div>
       <div class="flex gap-2 items-center flex-wrap">
-        <span class="badge badge-primary">${allExams.length} đề thi</span>
+        <span class="badge badge-primary">${filtered.length}/${allExams.length} đề thi</span>
         ${state.user?.role === 'admin' ? `
           <button class="btn btn-primary btn-sm" id="es-goto-admin-btn">
             ${icon('plus', 15)} Đăng đề thi mới
@@ -108,9 +137,10 @@ export function renderExamSystemView() {
               <option value="all" ${subjectFilter === 'all' ? 'selected' : ''}>Tất cả 9 môn</option>
               ${state.subjects.map((s) => `<option value="${escapeHtml(s.id)}" ${subjectFilter === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
             </select>
-            <div style="position:relative;min-width:210px;">
-              <input class="input" id="es-search-input" value="${escapeHtml(searchText)}" placeholder="Tìm tên đề, trường, năm..." style="padding-left:34px;" />
-              <span style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--text-subtle);pointer-events:none;">${icon('search', 15)}</span>
+            <div class="search-box" style="min-width:250px;">
+              <span class="search-icon">${icon('search', 15)}</span>
+              <input class="input" id="es-search-input" value="${escapeHtml(searchText)}" placeholder="Tìm tên đề, trường, từ khóa..." />
+              ${searchText ? `<button type="button" class="search-clear-btn" id="es-search-clear" title="Xóa tìm kiếm" aria-label="Xóa tìm kiếm">&times;</button>` : ''}
             </div>
           </div>
         </div>
@@ -123,8 +153,8 @@ export function renderExamSystemView() {
         <p class="empty-title">Chưa có đề thi nào trong mục này</p>
         <p class="empty-desc">
           ${state.user?.role === 'admin'
-            ? 'Hãy đăng đề mới qua Trang Admin (hoặc gửi file đề cho trợ lý với skill them-de-onthihub) và chọn Khối lớp + Kỳ thi (GHK I / CKI / GHK II / CKII).'
-            : 'Thử đổi bộ lọc khối lớp, kỳ thi hoặc môn học để tìm đề khác nhé.'}
+            ? 'Hãy đăng đề mới qua Trang Admin (hoặc gửi file đề cho trợ lý với skill them-de-onthihub) và chọn Khối lớp + Kỳ thi + Từ khóa tìm kiếm.'
+            : 'Thử đổi từ khóa, khối lớp, kỳ thi hoặc môn học để tìm đề khác nhé.'}
         </p>
         ${(gradeFilter !== 'all' || termFilter !== 'all' || subjectFilter !== 'all' || searchText) ? `
           <button class="btn btn-secondary btn-sm mt-2" id="es-reset-filters-btn">Xóa bộ lọc</button>
@@ -174,6 +204,8 @@ export function renderExamSystemView() {
                           <h3 class="exam-card-title">${escapeHtml(exam.title)}</h3>
                           <p class="exam-card-desc mt-2" style="line-height:1.55;">${formatMultiline(exam.description || 'Đề thi kèm đáp án và lời giải chi tiết.')}</p>
                         </div>
+
+                        ${renderKeywordChips(exam.keywords, searchText)}
 
                         <div class="exam-meta">
                           <span>${icon('fileText', 14)} ${qCount} câu</span>
@@ -232,8 +264,22 @@ export function bindExamSystemEvents() {
     const inp = document.getElementById('es-search-input');
     if (inp) {
       inp.focus();
-      inp.setSelectionRange(pos, pos);
+      if (typeof pos === 'number') inp.setSelectionRange(pos, pos);
     }
+  });
+
+  document.getElementById('es-search-clear')?.addEventListener('click', () => {
+    searchText = '';
+    triggerRender();
+    document.getElementById('es-search-input')?.focus();
+  });
+
+  document.querySelectorAll('[data-es-kw]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const kw = btn.dataset.esKw || '';
+      searchText = searchText.trim().toLowerCase() === kw.toLowerCase() ? '' : kw;
+      triggerRender();
+    });
   });
 
   document.getElementById('es-reset-filters-btn')?.addEventListener('click', () => {

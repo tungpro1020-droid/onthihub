@@ -3,7 +3,17 @@ import { icon } from '../icons.js';
 import { escapeHtml, renderRichText, stripToPlainPreview } from '../math.js';
 import { getSubjectById, getTopicById, navigate, refreshData, state, triggerRender } from '../store.js';
 import { confirmDialog, openModal, showToast } from '../toast.js';
-import { difficultyLabel, downloadFile, EXAM_TERMS, examTermInfo, getTf4Parts, parseQuickTextQuestions, questionTypeLabel, uid } from '../utils.js';
+import {
+  difficultyLabel,
+  downloadFile,
+  EXAM_TERMS,
+  examTermInfo,
+  getTf4Parts,
+  normalizeKeywordsList,
+  parseQuickTextQuestions,
+  questionTypeLabel,
+  uid,
+} from '../utils.js';
 
 let adminTab = 'questions'; // 'questions' | 'exams' | 'bulk' | 'subjects'
 let filterSub = 'all';
@@ -73,6 +83,10 @@ function openExamModal(existing = null) {
           <label class="field-label">Mô tả</label>
           <textarea class="textarea" name="description" style="min-height:76px;" placeholder="Ghi chú phạm vi kiến thức, cấu trúc đề...">${escapeHtml(existing?.description || '')}</textarea>
         </div>
+        <div class="field">
+          <label class="field-label">Từ khóa tìm kiếm (cách nhau bằng dấu phẩy)</label>
+          <textarea class="textarea" name="keywords" style="min-height:64px;" placeholder="Ví dụ: sinh 11, cuối kì 1, CKI, Chuyên LQD, chu kì tim, quang hợp...">${escapeHtml(Array.isArray(existing?.keywords) ? existing.keywords.join(', ') : '')}</textarea>
+        </div>
         <label class="flex items-center gap-2 text-sm" style="cursor:pointer;">
           <input type="checkbox" name="is_published" ${existing?.is_published === false ? '' : 'checked'} />
           <span>Công khai đề thi cho học sinh làm bài</span>
@@ -99,6 +113,7 @@ function openExamModal(existing = null) {
             exam_term: form.exam_term.value || null,
             year: Number(form.year.value) || new Date().getFullYear(),
             description: form.description.value,
+            keywords: normalizeKeywordsList(form.keywords.value),
             is_published: form.is_published.checked,
           });
           await refreshData();
@@ -464,6 +479,10 @@ function openTopicModal(subjectId, existing = null) {
           <label class="field-label">Mô tả</label>
           <input class="input" name="description" value="${escapeHtml(existing?.description || '')}" placeholder="Ghi chú phạm vi kiến thức..." />
         </div>
+        <div class="field">
+          <label class="field-label">Từ khóa tìm kiếm (cách nhau bằng dấu phẩy)</label>
+          <textarea class="textarea" name="keywords" style="min-height:64px;" placeholder="Ví dụ: quang hợp, pha sáng, pha tối, chu trình calvin, C3 C4...">${escapeHtml(Array.isArray(existing?.keywords) ? existing.keywords.join(', ') : '')}</textarea>
+        </div>
       </form>
     `,
     footerHtml: `<button class="btn btn-secondary" data-modal-close>Hủy</button><button class="btn btn-primary" id="save-topic-btn">Lưu chuyên đề</button>`,
@@ -477,6 +496,7 @@ function openTopicModal(subjectId, existing = null) {
           subject_id: f.subject_id.value,
           name,
           description: f.description.value,
+          keywords: normalizeKeywordsList(f.keywords.value),
           sort_order: existing?.sort_order ?? state.topics.length + 1,
         });
         await refreshData();
@@ -599,6 +619,7 @@ export function renderAdminView() {
                         <span>${escapeHtml(e.grade_level || '')}</span>
                         ${e.exam_term ? `<span class="badge ${examTermInfo(e.exam_term).cls}" style="font-size:10px;padding:1px 6px;">${examTermInfo(e.exam_term).label}</span>` : ''}
                         <span>• ${e.year || ''}</span>
+                        ${Array.isArray(e.keywords) && e.keywords.length ? `<span class="badge badge-neutral" style="font-size:10px;padding:1px 6px;">${e.keywords.length} từ khóa</span>` : ''}
                       </div>
                     </td>
                     <td>${sub ? `<span class="badge badge-neutral">${escapeHtml(sub.name)}</span>` : '—'}</td>
@@ -723,15 +744,22 @@ export function renderAdminView() {
               </div>
               <div class="flex-col gap-2">
                 ${topics.length === 0 ? `<div class="text-xs text-muted">Chưa có chuyên đề nào.</div>` : topics.map((t) => `
-                  <div class="card-soft flex items-center justify-between gap-2" style="padding:9px 12px;">
-                    <div>
-                      <div class="fw-600 text-sm">${escapeHtml(t.name)}</div>
-                      <div class="text-xs text-muted">${state.questions.filter((q) => q.topic_id === t.id).length} câu hỏi</div>
+                  <div class="card-soft" style="padding:9px 12px;">
+                    <div class="flex items-center justify-between gap-2">
+                      <div>
+                        <div class="fw-600 text-sm">${escapeHtml(t.name)}</div>
+                        <div class="text-xs text-muted">${state.questions.filter((q) => q.topic_id === t.id).length} câu hỏi${Array.isArray(t.keywords) && t.keywords.length ? ` • ${t.keywords.length} từ khóa` : ''}</div>
+                      </div>
+                      <div class="flex gap-1">
+                        <button class="btn-icon" data-edit-topic="${escapeHtml(t.id)}">${icon('edit', 14)}</button>
+                        <button class="btn-icon" data-del-topic="${escapeHtml(t.id)}">${icon('trash', 14)}</button>
+                      </div>
                     </div>
-                    <div class="flex gap-1">
-                      <button class="btn-icon" data-edit-topic="${escapeHtml(t.id)}">${icon('edit', 14)}</button>
-                      <button class="btn-icon" data-del-topic="${escapeHtml(t.id)}">${icon('trash', 14)}</button>
-                    </div>
+                    ${Array.isArray(t.keywords) && t.keywords.length ? `
+                      <div class="keyword-list mt-2" style="padding-top:6px;">
+                        ${t.keywords.map((kw) => `<span class="keyword-chip keyword-chip-static">#${escapeHtml(kw)}</span>`).join('')}
+                      </div>
+                    ` : ''}
                   </div>
                 `).join('')}
               </div>

@@ -22,7 +22,7 @@ import {
   MAX_STREAK_SHIELDS,
   SHIELD_COST_XP,
 } from './gamification.js';
-import { computeSM2, computeUpdatedStreak, daysAgoIso, todayIsoDate, uid } from './utils.js';
+import { computeSM2, computeUpdatedStreak, daysAgoIso, normalizeKeywordsList, todayIsoDate, uid } from './utils.js';
 
 const STORAGE_KEY = 'onthihub_local_db_v1';
 
@@ -1041,6 +1041,7 @@ export async function saveTopic(topic) {
     subject_id: topic.subject_id,
     name: String(topic.name).trim(),
     description: String(topic.description || '').trim(),
+    keywords: normalizeKeywordsList(topic.keywords),
     sort_order: Number(topic.sort_order || 99),
   };
   if (mode === 'supabase') {
@@ -1079,6 +1080,7 @@ export async function saveExam(exam) {
     grade_level: String(exam.grade_level || 'Lớp 12').trim(),
     exam_term: ['GHK1', 'CK1', 'GHK2', 'CK2', 'OTHER'].includes(exam.exam_term) ? exam.exam_term : null,
     year: exam.year ? Number(exam.year) : new Date().getFullYear(),
+    keywords: normalizeKeywordsList(exam.keywords),
     is_published: exam.is_published !== false,
   };
   if (mode === 'supabase') {

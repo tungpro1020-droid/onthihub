@@ -146,6 +146,7 @@ CREATE TABLE IF NOT EXISTS public.topics (
   subject_id TEXT NOT NULL REFERENCES public.subjects(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   description TEXT DEFAULT '',
+  keywords TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -162,6 +163,7 @@ CREATE TABLE IF NOT EXISTS public.exams (
   grade_level TEXT DEFAULT 'Lớp 12',
   exam_term TEXT CHECK (exam_term IS NULL OR exam_term IN ('GHK1', 'CK1', 'GHK2', 'CK2', 'OTHER')),
   year INTEGER,
+  keywords TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
   is_published BOOLEAN NOT NULL DEFAULT TRUE,
   created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
