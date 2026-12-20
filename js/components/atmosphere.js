@@ -30,30 +30,39 @@ export function renderTopbarLights() {
   return `<div class="topbar-lights" aria-hidden="true">${items}</div>`;
 }
 
+// Carefully placed in wide open sky zones (top, bottom, seam, far-right) so formulas look rich & never touch text/card edges
 const LATEX_FLOATS = [
-  { latex: '\\int_0^1 x^2\\,dx', fallback: '∫ x² dx', top: '8%', left: '34%', size: '13.5px', color: '#6366F1', depth: 1.15, rot: -5, bare: false },
-  { latex: 'e^{i\\pi}+1=0', fallback: 'e^(iπ)+1=0', top: '16%', left: '58%', size: '13.5px', color: '#D9264B', depth: 0.95, rot: 4, bare: false },
-  { latex: '\\frac{-b\\pm\\sqrt{\\Delta}}{2a}', fallback: '(-b±√Δ)/2a', top: '78%', left: '52%', size: '13px', color: '#0F766E', depth: 1.25, rot: -4, bare: false },
-  { latex: '\\sin^2 x+\\cos^2 x=1', fallback: 'sin²x+cos²x=1', top: '86%', left: '26%', size: '12.5px', color: '#D97706', depth: 0.8, rot: 3, bare: false },
-  { latex: '\\lim_{x\\to 0}\\frac{\\sin x}{x}=1', fallback: 'lim sin(x)/x = 1', top: '10%', left: '78%', size: '12.5px', color: '#0284C7', depth: 1.1, rot: -6, bare: false },
-  { latex: '\\sum_{k=1}^{n} k', fallback: '∑ k', top: '42%', left: '52%', size: '15px', color: '#7C3AED', depth: 1.35, rot: 6, bare: false },
-  { latex: 'f\'(x)', fallback: "f'(x)", top: '62%', left: '53%', size: '15px', color: '#E11D48', depth: 0.9, rot: -8, bare: false },
-  { latex: '\\vec{F}=m\\vec{a}', fallback: 'F = ma', top: '84%', left: '79%', size: '13.5px', color: '#059669', depth: 1.05, rot: 5, bare: false },
-  { latex: '\\lambda=\\frac{v}{f}', fallback: 'λ = v/f', top: '48%', left: '90%', size: '13px', color: '#0891B2', depth: 0.85, rot: -7, bare: false },
-  { latex: '\\log_2(x)', fallback: 'log₂(x)', top: '28%', left: '49%', size: '13.5px', color: '#D97706', depth: 0.75, rot: -3, bare: false },
-  { latex: '\\pi', fallback: 'π', top: '7%', left: '22%', size: '34px', color: '#D9264B', depth: 1.4, rot: -10, bare: true },
-  { latex: '\\infty', fallback: '∞', top: '69%', left: '8%', size: '32px', color: '#0F766E', depth: 1.2, rot: 8, bare: true },
-  { latex: '\\Delta', fallback: 'Δ', top: '31%', left: '91%', size: '34px', color: '#D97706', depth: 1.3, rot: -8, bare: true },
-  { latex: '\\Omega', fallback: 'Ω', top: '91%', left: '66%', size: '28px', color: '#6366F1', depth: 0.9, rot: 6, bare: true },
-  { latex: '\\sqrt{x}', fallback: '√x', top: '5%', left: '51%', size: '24px', color: '#0284C7', depth: 0.7, rot: -5, bare: true },
-  { latex: 'E=mc^2', fallback: 'E=mc²', top: '69%', left: '90%', size: '14px', color: '#BE123C', depth: 1.1, rot: 4, bare: false },
+  // Left hero open margins
+  { latex: '\\int_0^1 x^2\\,dx', fallback: '∫ x² dx', top: '6%', left: '25%', size: '13.5px', depth: 1.15, rot: -5, bare: false, hideSm: true },
+  { latex: '\\sqrt{x}', fallback: '√x', top: '12%', left: '15%', size: '24px', depth: 0.75, rot: -6, bare: true, hideSm: true },
+  { latex: '\\pi', fallback: 'π', top: '5%', left: '42%', size: '34px', depth: 1.35, rot: -9, bare: true, hideSm: false },
+  { latex: '\\sum_{k=1}^{n} k', fallback: '∑ k', top: '19%', left: '41%', size: '14px', depth: 1.25, rot: 5, bare: false, hideSm: true },
+  { latex: '\\sin^2 x+\\cos^2 x=1', fallback: 'sin²x+cos²x=1', top: '85%', left: '31%', size: '12.5px', depth: 0.85, rot: 3, bare: false, hideSm: true },
+  { latex: '\\infty', fallback: '∞', top: '83%', left: '46%', size: '32px', depth: 1.2, rot: 8, bare: true, hideSm: true },
+
+  // Right panel open margins clearly outside div.auth-card
+  { latex: 'e^{i\\pi}+1=0', fallback: 'e^(iπ)+1=0', top: '8%', left: '56%', size: '14px', depth: 1.05, rot: -4, bare: false, hideSm: false },
+  { latex: '\\lim_{x\\to 0}\\frac{\\sin x}{x}=1', fallback: 'lim sin(x)/x = 1', top: '13%', left: '74%', size: '12.5px', depth: 1.15, rot: 4, bare: false, hideSm: false },
+  { latex: '\\log_2(x)', fallback: 'log₂(x)', top: '34%', left: '54%', size: '13px', depth: 0.85, rot: -5, bare: false, hideSm: true },
+  { latex: "f'(x)", fallback: "f'(x)", top: '54%', left: '54.5%', size: '14px', depth: 0.95, rot: -6, bare: false, hideSm: true },
+  { latex: '\\frac{-b\\pm\\sqrt{\\Delta}}{2a}', fallback: '(-b±√Δ)/2a', top: '82%', left: '55%', size: '13px', depth: 1.2, rot: -4, bare: false, hideSm: false },
+  { latex: '\\Delta', fallback: 'Δ', top: '31%', left: '92%', size: '34px', depth: 1.35, rot: 8, bare: true, hideSm: false },
+  { latex: '\\lambda=\\frac{v}{f}', fallback: 'λ = v/f', top: '48%', left: '89.5%', size: '12.5px', depth: 0.95, rot: -5, bare: false, hideSm: true },
+  { latex: 'E=mc^2', fallback: 'E=mc²', top: '67%', left: '89%', size: '13.5px', depth: 1.1, rot: 5, bare: false, hideSm: false },
+  { latex: '\\vec{F}=m\\vec{a}', fallback: 'F = ma', top: '84%', left: '83%', size: '13.5px', depth: 1.05, rot: 4, bare: false, hideSm: false },
+  { latex: '\\Omega', fallback: 'Ω', top: '90%', left: '71%', size: '30px', depth: 0.9, rot: -7, bare: true, hideSm: false },
 ];
 
 export function renderAuthAtmosphere() {
   const isNoel = state.season === 'noel';
+  const isDark = state.theme === 'dark';
   const colorPalette = isNoel
-    ? ['#D9264B', '#0F766E', '#D97706', '#BE123C', '#15803D', '#B45309']
-    : ['#6366F1', '#0891B2', '#DB2777', '#7C3AED', '#059669', '#D97706'];
+    ? (isDark
+      ? ['#FDA4AF', '#6EE7B7', '#FCD34D', '#7DD3FC', '#FB7185', '#34D399']
+      : ['#BE123C', '#0F766E', '#B45309', '#0369A1', '#D9264B', '#15803D'])
+    : (isDark
+      ? ['#A5B4FC', '#67E8F9', '#F9A8D4', '#C4B5FD', '#6EE7B7', '#FCD34D']
+      : ['#4338CA', '#0E7490', '#BE185D', '#6D28D9', '#047857', '#B45309']);
 
   return `
     <div class="aurora-bg" aria-hidden="true">
@@ -66,14 +75,14 @@ export function renderAuthAtmosphere() {
     <div class="floating-symbols" aria-hidden="true">
       ${LATEX_FLOATS.map((f, i) => `
         <span
-          class="latex-float-item ${f.bare ? 'is-bare' : ''}"
+          class="latex-float-item css-bob ${f.bare ? 'is-bare' : ''} ${f.hideSm ? 'hide-sm' : ''}"
           data-latex="${escapeHtml(f.latex)}"
           data-fallback="${escapeHtml(f.fallback)}"
           data-top="${parseFloat(f.top)}"
           data-left="${parseFloat(f.left)}"
           data-depth="${f.depth}"
           data-rot="${f.rot}"
-          style="top:${f.top};left:${f.left};font-size:${f.size};--float-color:${colorPalette[i % colorPalette.length]};"
+          style="top:${f.top};left:${f.left};font-size:${f.size};--float-color:${colorPalette[i % colorPalette.length]};--base-rot:${f.rot}deg;--bob-x:${(i % 2 ? -1 : 1) * (6 + (i % 3) * 4)}px;--bob-y:${-10 - (i % 4) * 4}px;--bob-dur:${9 + (i % 5) * 1.8}s;--bob-delay:-${(i * 0.9).toFixed(1)}s;"
         >${escapeHtml(f.fallback)}</span>
       `).join('')}
     </div>

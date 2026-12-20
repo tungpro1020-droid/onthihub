@@ -302,48 +302,25 @@ html[data-season="noel"] body.in-exam-room .atmosphere-canvas {
   100% { transform: translate(-50px, -25px) scale(1); }
 }
 
-/* Floating academic symbols layer on Auth page */
-.floating-symbols {
-  display: none;
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 1;
-}
-[data-season="noel"] .floating-symbols,
-[data-season="aurora"] .floating-symbols {
-  display: block;
-}
-
-.float-sym {
-  position: absolute;
-  font-family: var(--font-mono);
-  font-weight: 800;
-  user-select: none;
-  opacity: 0.22;
-  animation: floatDrift var(--dur, 14s) ease-in-out infinite;
-  animation-delay: var(--delay, 0s);
-  text-shadow: 0 4px 18px currentColor;
-}
-[data-theme="light"] .float-sym {
-  opacity: 0.28;
-}
-@keyframes floatDrift {
-  0%, 100% { transform: translate3d(0, 0, 0) rotate(var(--rot, -6deg)); }
-  50% { transform: translate3d(var(--dx, 14px), var(--dy, -24px), 0) rotate(calc(var(--rot, -6deg) + 12deg)); }
-}
-
-/* Make Auth Hero & Auth Panel transparent to let the vibrant Aurora shine through! */
+/* Floating layer container controlled by css/motion.css */
 [data-season="noel"] .auth-hero,
 [data-season="aurora"] .auth-hero {
   background: transparent;
   border-right-color: var(--border);
   z-index: 2;
 }
+[data-season="noel"] .auth-hero > *,
+[data-season="aurora"] .auth-hero > * {
+  position: relative;
+  z-index: 4;
+}
 [data-season="noel"] .auth-panel,
 [data-season="aurora"] .auth-panel {
   z-index: 2;
+}
+[data-season="noel"] .auth-card,
+[data-season="aurora"] .auth-card {
+  z-index: 5;
 }
 [data-season="noel"] .auth-card,
 [data-season="aurora"] .auth-card {
@@ -443,16 +420,11 @@ html[data-season="noel"] body.in-exam-room .atmosphere-canvas {
   background: linear-gradient(135deg, #4F46E5 0%, #7C3AED 45%, #0891B2 100%);
 }
 
-/* Respect user reduced motion preference */
+/* Respect user reduced motion preference (still keep static visual elements crisp!) */
 @media (prefers-reduced-motion: reduce) {
   .aurora-orb,
-  .float-sym,
-  .fairy-bulb,
-  .atmosphere-canvas {
+  .fairy-bulb {
     animation: none !important;
-  }
-  .atmosphere-canvas {
-    display: none !important;
   }
 }
 

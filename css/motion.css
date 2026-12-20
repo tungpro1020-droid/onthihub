@@ -1,25 +1,26 @@
 /* =====================================================================
- * ÔnThiHub Interactive Motion & Physics Layer
- * Keeps existing colors untouched — adds life, depth, and tactile feel
+ * ÔnThiHub Interactive Motion & Physics Layer (Final)
+ * Keeps existing colors untouched — adds crisp floating LaTeX,
+ * cursor physics, magnetic buttons, ripples, and 3D card tilt.
  * ===================================================================== */
 
 /* ---- CURSOR AMBIENT SPOTLIGHT (Auth page) ---- */
 .cursor-spotlight {
   position: absolute;
-  width: 440px;
-  height: 440px;
+  width: 460px;
+  height: 460px;
   border-radius: 50%;
   pointer-events: none;
   z-index: 1;
   transform: translate(-50%, -50%);
-  background: radial-gradient(circle, var(--aurora-1) 0%, var(--aurora-3) 34%, transparent 70%);
+  background: radial-gradient(circle, var(--aurora-1) 0%, var(--aurora-3) 36%, transparent 72%);
   opacity: 0;
-  transition: opacity 350ms ease;
-  filter: blur(28px);
+  transition: opacity 320ms ease;
+  filter: blur(30px);
   will-change: left, top;
 }
 .auth-page.cursor-active .cursor-spotlight {
-  opacity: 0.75;
+  opacity: 0.8;
 }
 [data-season="classic"] .cursor-spotlight {
   display: none;
@@ -27,15 +28,33 @@
 
 /* ---- FLOATING REAL LATEX LAYER ---- */
 .floating-symbols {
-  display: block; /* visible on Noel & Aurora; subtle on Classic */
+  display: block;
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  z-index: 1;
+  z-index: 1; /* Above Aurora orbs (0), BELOW transparent auth-hero/auth-panel content (2+) so formulas NEVER block text or inputs */
 }
 [data-season="classic"] .floating-symbols {
   display: none;
+}
+
+/* Explicit stacking order: topbar/season menu (50) > auth card (5) > hero text (4) > floating formulas (1) > aurora (0) */
+.auth-hero-brand,
+.auth-hero-content,
+.auth-hero-preview {
+  position: relative;
+  z-index: 4;
+}
+.auth-card {
+  position: relative;
+  z-index: 5;
+}
+.auth-top-actions {
+  position: absolute !important;
+  top: 18px;
+  right: 20px;
+  z-index: 50 !important;
 }
 
 .latex-float-item {
@@ -44,46 +63,73 @@
   align-items: center;
   justify-content: center;
   padding: 6px 12px;
-  border-radius: 14px;
-  background: var(--surface-glass);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.14);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid color-mix(in srgb, var(--float-color, var(--primary)) 32%, transparent);
+  box-shadow: 0 8px 22px -10px color-mix(in srgb, var(--float-color, var(--primary)) 35%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: var(--float-color, var(--primary));
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.25;
   white-space: nowrap;
   user-select: none;
   will-change: transform, opacity;
-  opacity: 0.62;
-  transition: border-color 260ms ease, box-shadow 260ms ease, opacity 260ms ease;
+  opacity: 0.88;
+  transition: border-color 220ms ease, box-shadow 220ms ease, opacity 220ms ease;
 }
 [data-theme="dark"] .latex-float-item {
-  opacity: 0.68;
-  box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.52);
+  background: rgba(13, 28, 27, 0.76);
+  border-color: color-mix(in srgb, var(--float-color, var(--primary)) 40%, transparent);
+  box-shadow: 0 10px 26px -10px rgba(0, 0, 0, 0.58), 0 0 18px -6px color-mix(in srgb, var(--float-color, var(--primary)) 38%, transparent);
+  opacity: 0.9;
+}
+[data-season="aurora"][data-theme="dark"] .latex-float-item {
+  background: rgba(16, 23, 47, 0.76);
 }
 .latex-float-item.is-bare {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  padding: 0;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding: 2px 4px;
   font-weight: 800;
-  opacity: 0.50;
+  opacity: 0.72;
+  text-shadow: 0 0 18px color-mix(in srgb, var(--float-color, var(--primary)) 45%, transparent);
+}
+[data-theme="dark"] .latex-float-item.is-bare {
+  opacity: 0.78;
 }
 .latex-float-item.is-near {
-  opacity: 0.96;
+  opacity: 1;
   border-color: var(--float-color, var(--primary));
-  box-shadow: 0 14px 32px -8px color-mix(in srgb, var(--float-color, var(--primary)) 40%, transparent);
+  box-shadow: 0 14px 32px -6px color-mix(in srgb, var(--float-color, var(--primary)) 52%, transparent);
 }
 .latex-float-item.is-bare.is-near {
-  text-shadow: 0 0 22px color-mix(in srgb, var(--float-color, var(--primary)) 65%, transparent);
+  opacity: 1;
+  text-shadow: 0 0 26px color-mix(in srgb, var(--float-color, var(--primary)) 80%, transparent);
 }
 .latex-float-item .katex {
-  font-size: 1.04em;
+  font-size: 1.05em;
   color: inherit;
+}
+
+/* Gentle CSS idle float fallback (always smooth even before mouse moves or on low-end devices) */
+@keyframes latexGentleBob {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(var(--base-rot, 0deg)); }
+  50% { transform: translate3d(var(--bob-x, 8px), var(--bob-y, -14px), 0) rotate(calc(var(--base-rot, 0deg) + 5deg)); }
+}
+.latex-float-item.css-bob {
+  animation: latexGentleBob var(--bob-dur, 10s) ease-in-out infinite;
+  animation-delay: var(--bob-delay, 0s);
+}
+
+/* Hide crowded smaller floats on mobile screens */
+@media (max-width: 1024px) {
+  .latex-float-item.hide-sm {
+    display: none;
+  }
 }
 
 /* ---- TACTILE INTERACTIVE BUTTONS (Spotlight + Shimmer + Magnetic + Ripple) ---- */
@@ -108,21 +154,24 @@
   opacity: 0;
   border-radius: inherit;
   background: radial-gradient(
-    120px circle at var(--mx, 50%) var(--my, 50%),
-    rgba(255, 255, 255, 0.34),
+    130px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.36),
     transparent 65%
   );
-  transition: opacity 220ms ease;
+  transition: opacity 200ms ease;
 }
 .btn-secondary::after,
 .btn-ghost::after,
 .season-trigger::after,
 .lb-cat-pill:not(.active)::after {
   background: radial-gradient(
-    120px circle at var(--mx, 50%) var(--my, 50%),
-    var(--primary-soft),
+    110px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in srgb, var(--primary) 16%, transparent),
     transparent 70%
   );
+}
+.season-trigger:hover::after {
+  opacity: 0.65;
 }
 .btn:hover::after,
 .season-trigger:hover::after,
@@ -144,7 +193,7 @@
   background: linear-gradient(
     110deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.36) 50%,
+    rgba(255, 255, 255, 0.38) 50%,
     transparent 100%
   );
   transform: skewX(-20deg);
@@ -164,8 +213,8 @@
 .option-item:active:not(:disabled),
 .tf-btn:active:not(:disabled),
 .rating-btn:active {
-  transform: scale(0.965) !important;
-  transition-duration: 90ms;
+  transform: scale(0.96) !important;
+  transition-duration: 85ms;
 }
 
 /* Expanding click ripple circle */
@@ -174,7 +223,7 @@
   border-radius: 50%;
   transform: translate(-50%, -50%) scale(0);
   pointer-events: none;
-  background: rgba(255, 255, 255, 0.42);
+  background: rgba(255, 255, 255, 0.44);
   animation: rippleExpand 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .btn-secondary .ui-ripple,
@@ -184,7 +233,7 @@
 .tab-btn .ui-ripple,
 .lb-cat-pill:not(.active) .ui-ripple,
 .option-item .ui-ripple {
-  background: color-mix(in srgb, var(--primary) 24%, transparent);
+  background: color-mix(in srgb, var(--primary) 26%, transparent);
 }
 @keyframes rippleExpand {
   to {
@@ -193,9 +242,8 @@
   }
 }
 
-/* ---- MAGNETIC GLIDE RESET ---- */
 .is-magnetic {
-  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, filter 180ms ease, background 180ms ease, border-color 180ms ease;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, filter 180ms ease, background 180ms ease, border-color 180ms ease;
 }
 
 /* ---- INTERACTIVE 3D TILT + SPECULAR GLARE ON CARDS ---- */
@@ -214,16 +262,16 @@
   opacity: 0;
   background: radial-gradient(
     260px circle at var(--gx, 50%) var(--gy, 50%),
-    rgba(255, 255, 255, 0.24),
+    rgba(255, 255, 255, 0.25),
     transparent 62%
   );
-  transition: opacity 260ms ease;
+  transition: opacity 240ms ease;
   z-index: 2;
 }
 [data-theme="dark"] .tilt-card::after {
   background: radial-gradient(
     260px circle at var(--gx, 50%) var(--gy, 50%),
-    rgba(255, 255, 255, 0.11),
+    rgba(255, 255, 255, 0.12),
     transparent 62%
   );
 }
@@ -234,7 +282,7 @@
   transition: transform 90ms linear, box-shadow 220ms ease, border-color 180ms ease;
 }
 
-/* Feature icon micro-bounce on Auth feature hover */
+/* Feature icon micro-bounce on hover */
 .auth-feature-item .auth-feature-icon {
   transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
@@ -253,7 +301,7 @@
   box-shadow: var(--shadow-xs);
 }
 
-/* Theme switch pop animation on logo hat */
+/* Cute hat wiggle on hover */
 .brand-mark:hover .santa-hat {
   animation: hatWiggle 520ms ease;
 }
@@ -263,15 +311,16 @@
   65% { transform: rotate(8deg); }
 }
 
-/* Reduced motion safety */
+/* IMPORTANT: Never hide floating LaTeX formulas under reduced motion — keep them visible & calm! */
 @media (prefers-reduced-motion: reduce) {
-  .latex-float-item,
+  .latex-float-item.css-bob {
+    animation: none !important;
+  }
   .cursor-spotlight,
   .ui-ripple {
     display: none !important;
   }
   .tilt-card,
-  .btn,
   .option-item {
     transform: none !important;
   }

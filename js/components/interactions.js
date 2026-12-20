@@ -263,12 +263,6 @@ function tickLatexPhysics(ts) {
 }
 
 export function syncFloatingLatex() {
-  if (REDUCED_MOTION()) {
-    stopLatexPhysics();
-    hydrateLatexFloats();
-    return;
-  }
-
   hydrateLatexFloats();
   const page = document.querySelector('.auth-page');
   const items = page ? Array.from(page.querySelectorAll('.latex-float-item')) : [];
@@ -276,6 +270,20 @@ export function syncFloatingLatex() {
     stopLatexPhysics();
     return;
   }
+
+  // Keep gentle static layout if OS asks for reduced motion (NEVER hide formulas!)
+  if (REDUCED_MOTION()) {
+    stopLatexPhysics();
+    items.forEach((el) => {
+      el.classList.remove('css-bob');
+      const r = parseFloat(el.dataset.rot) || 0;
+      el.style.transform = `rotate(${r}deg)`;
+    });
+    return;
+  }
+
+  // Hand off transform animation from CSS bob to 60fps JS physics loop cleanly
+  items.forEach((el) => el.classList.remove('css-bob'));
 
   floatNodes = items.map((el, i) => ({
     el,
