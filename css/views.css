@@ -1477,10 +1477,10 @@
   position: relative;
 }
 .cf-aura-unrated {
-  color: #64748B;
+  color: #334155;
 }
 [data-theme="dark"] .cf-aura-unrated {
-  color: #94A3B8;
+  color: #CBD5E1;
 }
 .cf-aura-newbie {
   color: #7A7A7A;
@@ -1558,8 +1558,32 @@
   color: #FFFFFF;
   text-shadow: 0 0 12px rgba(251, 191, 36, 0.85), 0 0 22px rgba(239, 68, 68, 0.65);
 }
-.cf-handle-hero {
-  text-shadow: 0 2px 14px rgba(255, 255, 255, 0.35);
+.hero-banner .cf-handle-hero {
+  color: #FFFFFF !important;
+  text-shadow: 0 2px 14px rgba(255, 255, 255, 0.32);
+}
+.hero-banner .cf-handle-hero.cf-aura-pupil {
+  text-shadow: 0 0 14px rgba(74, 222, 128, 0.85), 0 0 26px rgba(16, 185, 129, 0.55);
+}
+.hero-banner .cf-handle-hero.cf-aura-specialist {
+  text-shadow: 0 0 14px rgba(45, 212, 191, 0.88), 0 0 26px rgba(6, 182, 212, 0.55);
+}
+.hero-banner .cf-handle-hero.cf-aura-expert {
+  text-shadow: 0 0 15px rgba(96, 165, 250, 0.92), 0 0 28px rgba(59, 130, 246, 0.62);
+}
+.hero-banner .cf-handle-hero.cf-aura-cm {
+  text-shadow: 0 0 16px rgba(232, 121, 249, 0.95), 0 0 30px rgba(192, 38, 211, 0.68);
+}
+.hero-banner .cf-handle-hero.cf-aura-master,
+.hero-banner .cf-handle-hero.cf-aura-im {
+  text-shadow: 0 0 16px rgba(251, 191, 36, 0.95), 0 0 32px rgba(245, 158, 11, 0.72);
+}
+.hero-banner .cf-handle-hero.cf-aura-gm,
+.hero-banner .cf-handle-hero.cf-aura-igm {
+  text-shadow: 0 0 16px rgba(248, 113, 113, 0.98), 0 0 32px rgba(220, 38, 38, 0.75);
+}
+.hero-banner .cf-handle-hero.cf-aura-lgm {
+  text-shadow: 0 0 18px rgba(251, 191, 36, 0.98), 0 0 34px rgba(239, 68, 68, 0.82);
 }
 
 @keyframes cfAuraPulse {
