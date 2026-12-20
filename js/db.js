@@ -152,7 +152,12 @@ export async function initDatabase() {
     try {
       const mod = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.102.0/+esm');
       supabaseClient = mod.createClient(APP_CONFIG.SUPABASE_URL.trim(), APP_CONFIG.SUPABASE_ANON_KEY.trim(), {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true,
+          flowType: 'pkce',
+        },
       });
       mode = 'supabase';
       return { mode, client: supabaseClient };
@@ -275,6 +280,28 @@ export async function signUp({ email, password, fullName, gradeLevel = 'Lớp 12
   db.session_user_id = newUser.id;
   writeLocalDb(db);
   return { needsEmailConfirm: false, user: sanitizeUser(newUser) };
+}
+
+export async function signInWithGoogle() {
+  if (mode !== 'supabase') {
+    throw new Error('Đăng nhập bằng Google hoạt động khi đã kết nối Supabase.');
+  }
+  const redirectTo = `${window.location.origin}${window.location.pathname}`;
+  const { data, error } = await supabaseClient.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo,
+      queryParams: { prompt: 'select_account' },
+    },
+  });
+  if (error) {
+    const msg = String(error.message || '');
+    if (/provider is not enabled|unsupported provider/i.test(msg)) {
+      throw new Error('Đăng nhập Google chưa được bật trên Supabase. Vui lòng xem hướng dẫn trong AUTH_SETUP_NOTE.md.');
+    }
+    throw new Error(msg || 'Không thể khởi tạo đăng nhập Google.');
+  }
+  return data;
 }
 
 export async function signOut() {

@@ -13,7 +13,7 @@ import {
   state,
 } from './store.js';
 import { bindAdminEvents, renderAdminView } from './views/admin.js';
-import { bindAuthEvents, renderAuthView } from './views/auth.js';
+import { bindAuthEvents, renderAuthView, setAuthError } from './views/auth.js';
 import { bindDashboardEvents, renderDashboardView } from './views/dashboard.js';
 import { bindExamEvents, cleanupExamRoom, renderExamView } from './views/exam.js';
 import { bindExamSystemEvents, renderExamSystemView } from './views/exam-system.js';
@@ -98,15 +98,26 @@ async function bootstrap() {
   const { mode } = await db.initDatabase();
   state.backendMode = mode;
 
+  const params = new URLSearchParams(window.location.search);
+  const oauthError = params.get('error_description') || params.get('error');
+  const hadAuthParams = params.has('code') || params.has('error') || params.has('error_description');
+
   try {
     state.user = await db.getCurrentUser();
     if (state.user) {
       await refreshData();
       restoreActiveExam();
+    } else if (oauthError) {
+      setAuthError(/provider is not enabled|unsupported provider/i.test(oauthError)
+        ? 'Đăng nhập Google chưa được bật trên Supabase. Vui lòng xem AUTH_SETUP_NOTE.md.'
+        : decodeURIComponent(oauthError.replace(/\+/g, ' ')));
     }
   } catch (err) {
     console.error('Lỗi khởi tạo dữ liệu:', err);
   } finally {
+    if (hadAuthParams && window.history?.replaceState) {
+      window.history.replaceState({}, document.title, `${window.location.pathname}${window.location.hash || ''}`);
+    }
     state.loading = false;
   }
 

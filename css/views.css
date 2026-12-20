@@ -164,6 +164,27 @@
   height: 1px;
   background: var(--border);
 }
+.btn-google {
+  background: var(--surface);
+  color: var(--text);
+  border: 1.5px solid var(--border-strong);
+  height: 44px;
+  font-size: 14px;
+  font-weight: 700;
+  gap: 10px;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-xs);
+  transition: border-color var(--transition-fast), background var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+.btn-google:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--primary-border);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+.btn-google svg {
+  flex-shrink: 0;
+}
 .demo-box {
   background: var(--bg-subtle);
   border: 1px dashed var(--border-strong);
