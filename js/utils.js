@@ -385,6 +385,24 @@ export function computeUpdatedStreak(profile) {
   };
 }
 
+export function getEffectiveStreak(profile) {
+  if (!profile || !profile.last_study_date) return 0;
+  const today = todayIsoDate();
+  const yesterday = daysAgoIso(1);
+  const twoDaysAgo = daysAgoIso(2);
+  if (profile.last_study_date >= yesterday || profile.last_study_date === today) {
+    return Math.max(0, Number(profile.streak_count || 0));
+  }
+  if (profile.last_study_date === twoDaysAgo && Number(profile.streak_shields || 0) > 0) {
+    return Math.max(0, Number(profile.streak_count || 0));
+  }
+  return 0;
+}
+
+export function isWrongItemMastered(item) {
+  return Boolean(item?.verified_mastered || item?.manual_mastered || item?.mastered);
+}
+
 /**
  * Smart Quick-Text parser for Vietnamese teachers entering exams.
  * Supports blocks separated by "Câu:" / "Câu 1:" / "Bài 1:"

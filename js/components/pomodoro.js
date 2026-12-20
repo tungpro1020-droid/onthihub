@@ -19,6 +19,8 @@ const pomo = {
   presetId: 'focus25',
   totalSeconds: 25 * 60,
   remainingSeconds: 25 * 60,
+  endAt: 0,
+  sessionId: null,
   timerId: null,
 };
 
@@ -79,16 +81,27 @@ async function onComplete() {
   stopTimer();
   playChime();
   const preset = PRESETS.find((p) => p.id === pomo.presetId) || PRESETS[0];
+  const sid = pomo.sessionId;
+  pomo.sessionId = null;
+  pomo.endAt = 0;
+
   if (preset.kind === 'focus' && state.user) {
-    const updated = await db.recordStudyActivity(state.user, { kind: 'pomodoro', minutes_spent: preset.minutes });
-    if (updated?._shieldUsed) {
-      showToast('🛡️ Đã tự động dùng 1 Khiên giữ chuỗi để bảo vệ streak của bạn!', 'info', 5200);
+    try {
+      const res = await db.completePomodoroSession(sid, preset.minutes);
+      if (res?.shield_used) {
+        showToast('🛡️ Đã tự động dùng 1 Khiên giữ chuỗi để bảo vệ streak của bạn!', 'info', 5200);
+      }
+      const { invalidateLeaderboardCache } = await import('../views/leaderboard.js');
+      invalidateLeaderboardCache();
+      await refreshData();
+      if (res?.daily_limit_reached) {
+        showToast(`Hoàn thành phiên ${preset.minutes}p! (Đã đạt giới hạn 8 phiên nhận XP/ngày).`, 'info', 5000);
+      } else {
+        showToast(`Hoàn thành ${preset.minutes} phút tập trung! Nhận +${Number(res?.xp_awarded || 0)} XP${res?.capped ? ' (đã chạm trần 500 XP/ngày)' : ''}.`, 'success', 5000);
+      }
+    } catch (err) {
+      showToast(err.message || 'Không thể ghi nhận phiên Pomodoro.', 'warning', 4500);
     }
-    const { invalidateLeaderboardCache } = await import('../views/leaderboard.js');
-    invalidateLeaderboardCache();
-    await refreshData();
-    const xpGain = Math.max(10, Math.round(preset.minutes * 1.1));
-    showToast(`Hoàn thành ${preset.minutes} phút tập trung! Nhận +${xpGain} XP.`, 'success', 5000);
   } else {
     showToast('Hết giờ nghỉ! Sẵn sàng quay lại ôn tập chưa?', 'info', 4500);
   }
@@ -157,6 +170,8 @@ export function renderPomodoro() {
         pomo.presetId = chosen.id;
         pomo.totalSeconds = chosen.minutes * 60;
         pomo.remainingSeconds = chosen.minutes * 60;
+        pomo.sessionId = null;
+        pomo.endAt = 0;
       }
       renderPomodoro();
       updateTopbarPill();
@@ -166,17 +181,30 @@ export function renderPomodoro() {
   root.querySelector('[data-pomo-reset]')?.addEventListener('click', () => {
     stopTimer();
     pomo.remainingSeconds = pomo.totalSeconds;
+    pomo.sessionId = null;
+    pomo.endAt = 0;
     renderPomodoro();
     updateTopbarPill();
   });
 
-  root.querySelector('[data-pomo-toggle]')?.addEventListener('click', () => {
+  root.querySelector('[data-pomo-toggle]')?.addEventListener('click', async () => {
     if (pomo.running) {
       stopTimer();
+      pomo.endAt = 0;
     } else {
+      if (preset.kind === 'focus' && !pomo.sessionId && state.user) {
+        try {
+          const started = await db.startPomodoroSession(preset.minutes);
+          pomo.sessionId = started.session_id;
+        } catch (err) {
+          showToast(err.message || 'Không khởi tạo được phiên Pomodoro.', 'error');
+          return;
+        }
+      }
       pomo.running = true;
+      pomo.endAt = Date.now() + pomo.remainingSeconds * 1000;
       pomo.timerId = setInterval(() => {
-        pomo.remainingSeconds -= 1;
+        pomo.remainingSeconds = Math.max(0, Math.ceil((pomo.endAt - Date.now()) / 1000));
         if (pomo.remainingSeconds <= 0) {
           onComplete();
           return;

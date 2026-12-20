@@ -18,7 +18,7 @@ import {
   triggerRender,
 } from '../store.js';
 import { confirmDialog, openModal, showToast } from '../toast.js';
-import { getInitials } from '../utils.js';
+import { getEffectiveStreak, getInitials } from '../utils.js';
 import { getPomodoroLabel, isPomodoroRunning, togglePomodoroPanel } from './pomodoro.js';
 
 const ROUTE_TITLES = {
@@ -119,7 +119,7 @@ export function renderShell(innerHtml) {
             </a>
             <div class="streak-pill" title="Chuỗi ngày ôn tập liên tiếp${Number(user?.streak_shields || 0) > 0 ? ` • Có ${user.streak_shields} Khiên giữ chuỗi` : ''}">
               ${icon('flame', 15)}
-              <span>${user?.streak_count || 0}${Number(user?.streak_shields || 0) > 0 ? ` 🛡️` : ''}</span>
+              <span>${getEffectiveStreak(user)}${Number(user?.streak_shields || 0) > 0 ? ` 🛡️` : ''}</span>
             </div>
             <button class="btn-icon" id="theme-toggle-btn" title="Đổi giao diện Sáng / Tối" aria-label="Đổi giao diện">
               ${icon(state.theme === 'dark' ? 'sun' : 'moon', 18)}

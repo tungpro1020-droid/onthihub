@@ -11,7 +11,11 @@ let studyQueue = [];
 let studyIdx = 0;
 let isFlipped = false;
 let reviewedCount = 0;
+let sessionXp = 0;
+let sessionCounted = 0;
+let sessionTooSmall = false;
 let fcKeyHandler = null;
+let isRatingCard = false;
 
 export function cleanupFlashcards() {
   if (fcKeyHandler) {
@@ -204,6 +208,9 @@ function startStudyDeck(deckId, onlyDue = false) {
   studyIdx = 0;
   isFlipped = false;
   reviewedCount = 0;
+  sessionXp = 0;
+  sessionCounted = 0;
+  sessionTooSmall = cards.length < 3;
   modeView = 'study';
   triggerRender();
 }
@@ -243,6 +250,7 @@ export function renderFlashcardsView() {
                   ${sub ? `<span class="badge badge-neutral">${escapeHtml(sub.name)}</span>` : ''}
                   ${deck.is_public ? `<span class="badge badge-primary">Công khai</span>` : `<span class="badge badge-neutral">Cá nhân</span>`}
                   ${deck.enable_tts ? `<span class="badge badge-info">${icon('volume', 11)} TTS</span>` : ''}
+                  ${stats.total > 0 && stats.total < 3 ? `<span class="badge badge-warning" title="Bộ thẻ cần tối thiểu 3 thẻ để tính XP">Cần ≥3 thẻ cho XP</span>` : ''}
                 </div>
                 ${editable ? `
                   <div class="flex">
@@ -298,7 +306,14 @@ function renderStudyStage() {
         <div class="card empty-state" style="padding:52px 28px;">
           <div class="empty-icon" style="background:var(--success-soft);color:var(--success);width:68px;height:68px;">${icon('award', 34)}</div>
           <h2 class="page-title" style="font-size:24px;">Hoàn thành phiên ôn Flashcard!</h2>
-          <p class="empty-desc">Bạn đã ôn xong <strong>${reviewedCount}</strong> thẻ trong bộ <strong>${escapeHtml(deck.title)}</strong>. Hệ thống SM-2 đã tự động lên lịch nhắc lại tối ưu.</p>
+          <p class="empty-desc">
+            Bạn đã ôn xong <strong>${reviewedCount}</strong> thẻ trong bộ <strong>${escapeHtml(deck.title)}</strong>.
+            ${sessionCounted > 0
+              ? `Nhận <strong>+${sessionXp} XP</strong> (${sessionCounted} thẻ đến hạn hợp lệ).`
+              : sessionTooSmall
+                ? 'Bộ thẻ dưới 3 thẻ chỉ dùng để ôn tự do (0 XP).'
+                : 'Phiên ôn trước hạn SM-2 chỉ giúp ghi nhớ thêm (0 XP, không cộng BXH).'}
+          </p>
           <div class="flex gap-2 mt-3 flex-wrap justify-between">
             <button class="btn btn-primary" id="fc-study-again-btn">${icon('refresh', 16)} Ôn lại vòng nữa</button>
             <button class="btn btn-secondary" id="fc-back-list-btn">${icon('arrowLeft', 16)} Quay về thư viện</button>
@@ -501,31 +516,45 @@ export function bindFlashcardsEvents() {
   if (modeView === 'study') {
     const deck = state.decks.find((d) => d.id === selectedDeckId);
     const rateCurrent = async (quality) => {
+      if (isRatingCard) return;
       const card = studyQueue[studyIdx];
       if (!card) return;
-      const prev = getCardProgress(card.id);
-      await db.reviewFlashcard(state.user, card.id, prev, quality);
-      if (quality === 1) {
-        // Re-queue again card at end of session
-        studyQueue.push(card);
-      } else {
-        reviewedCount += 1;
-      }
-      studyIdx += 1;
-      isFlipped = false;
-      if (studyIdx >= studyQueue.length) {
-        const updated = await db.recordStudyActivity(state.user, { kind: 'flashcard', cards_done: reviewedCount, minutes_spent: Math.max(1, Math.round(reviewedCount / 2)) });
-        if (updated?._shieldUsed) {
+      isRatingCard = true;
+      try {
+        const prev = getCardProgress(card.id);
+        const res = await db.reviewFlashcard(state.user, card.id, prev, quality);
+        if (res?.shield_used) {
           showToast('🛡️ Đã tự động dùng 1 Khiên giữ chuỗi để bảo vệ streak của bạn!', 'info', 5200);
         }
-        const { invalidateLeaderboardCache } = await import('./leaderboard.js');
-        invalidateLeaderboardCache();
-        if (reviewedCount > 0) {
-          showToast(`Hoàn thành ôn ${reviewedCount} thẻ! Nhận +${reviewedCount * 3} XP.`, 'success', 4000);
+        if (res?.counted) {
+          sessionCounted += 1;
+          sessionXp += Number(res.xp_awarded || 0);
         }
+        if (quality === 1) {
+          studyQueue.push(card);
+        } else {
+          reviewedCount += 1;
+        }
+        studyIdx += 1;
+        isFlipped = false;
+        if (studyIdx >= studyQueue.length) {
+          const { invalidateLeaderboardCache } = await import('./leaderboard.js');
+          invalidateLeaderboardCache();
+          if (sessionCounted > 0) {
+            showToast(`Hoàn thành! ${sessionCounted} thẻ đến hạn hợp lệ → nhận +${sessionXp} XP.`, 'success', 4200);
+          } else if (sessionTooSmall) {
+            showToast('Ôn xong bộ thẻ nhỏ (< 3 thẻ): chỉ lưu tự học, không cộng XP.', 'info', 4000);
+          } else {
+            showToast('Đã ôn trước hạn SM-2: giúp nhớ sâu hơn (0 XP).', 'info', 4000);
+          }
+        }
+        await refreshData();
+        triggerRender();
+      } catch (err) {
+        showToast(err.message || 'Không lưu được tiến độ thẻ.', 'error');
+      } finally {
+        isRatingCard = false;
       }
-      await refreshData();
-      triggerRender();
     };
 
     document.getElementById('fc-tts-btn')?.addEventListener('click', (e) => {

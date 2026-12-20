@@ -22,7 +22,16 @@ import {
   MAX_STREAK_SHIELDS,
   SHIELD_COST_XP,
 } from './gamification.js';
-import { computeSM2, computeUpdatedStreak, daysAgoIso, normalizeKeywordsList, todayIsoDate, uid } from './utils.js';
+import {
+  checkAnswer,
+  computeSM2,
+  computeUpdatedStreak,
+  daysAgoIso,
+  evaluateQuestion,
+  normalizeKeywordsList,
+  todayIsoDate,
+  uid,
+} from './utils.js';
 
 const STORAGE_KEY = 'onthihub_local_db_v1';
 
@@ -297,18 +306,22 @@ export async function updateProfile(userId, patch) {
   if (patch.grade_level !== undefined) allowed.grade_level = String(patch.grade_level).trim();
   if (patch.daily_goal !== undefined) allowed.daily_goal = Math.min(200, Math.max(5, Number(patch.daily_goal) || 20));
   if (patch.target_exam !== undefined) allowed.target_exam = String(patch.target_exam).trim();
-  if (patch.streak_count !== undefined) allowed.streak_count = Number(patch.streak_count) || 0;
-  if (patch.longest_streak !== undefined) allowed.longest_streak = Number(patch.longest_streak) || 0;
-  if (patch.last_study_date !== undefined) allowed.last_study_date = patch.last_study_date;
   if (patch.nickname !== undefined) allowed.nickname = String(patch.nickname || '').trim().slice(0, 32);
   if (patch.use_nickname !== undefined) allowed.use_nickname = Boolean(patch.use_nickname);
   if (patch.show_on_leaderboard !== undefined) allowed.show_on_leaderboard = Boolean(patch.show_on_leaderboard);
   if (patch.favorite_subject_id !== undefined) allowed.favorite_subject_id = patch.favorite_subject_id || null;
-  if (patch.xp_total !== undefined) allowed.xp_total = Math.max(0, Math.round(Number(patch.xp_total) || 0));
-  if (patch.xp_season !== undefined) allowed.xp_season = Math.max(0, Math.round(Number(patch.xp_season) || 0));
-  if (patch.season_key !== undefined) allowed.season_key = String(patch.season_key);
-  if (patch.best_combo !== undefined) allowed.best_combo = Math.max(0, Math.round(Number(patch.best_combo) || 0));
-  if (patch.streak_shields !== undefined) allowed.streak_shields = Math.max(0, Math.min(MAX_STREAK_SHIELDS, Math.round(Number(patch.streak_shields) || 0)));
+
+  // Protected economy/streak columns are strictly server-controlled in Supabase mode
+  if (mode !== 'supabase') {
+    if (patch.streak_count !== undefined) allowed.streak_count = Number(patch.streak_count) || 0;
+    if (patch.longest_streak !== undefined) allowed.longest_streak = Number(patch.longest_streak) || 0;
+    if (patch.last_study_date !== undefined) allowed.last_study_date = patch.last_study_date;
+    if (patch.xp_total !== undefined) allowed.xp_total = Math.max(0, Math.round(Number(patch.xp_total) || 0));
+    if (patch.xp_season !== undefined) allowed.xp_season = Math.max(0, Math.round(Number(patch.xp_season) || 0));
+    if (patch.season_key !== undefined) allowed.season_key = String(patch.season_key);
+    if (patch.best_combo !== undefined) allowed.best_combo = Math.max(0, Math.round(Number(patch.best_combo) || 0));
+    if (patch.streak_shields !== undefined) allowed.streak_shields = Math.max(0, Math.min(MAX_STREAK_SHIELDS, Math.round(Number(patch.streak_shields) || 0)));
+  }
 
   if (mode === 'supabase') {
     const { data, error } = await supabaseClient
@@ -334,16 +347,19 @@ export async function updateProfile(userId, patch) {
 // =====================================================================
 export async function loadAllData(user) {
   if (mode === 'supabase') {
+    const isAdmin = user?.role === 'admin';
     const [subjectsR, topicsR, examsR, questionsR, decksR, cardsR, attemptsR, wrongR, bmR, fcProgR, sessionsR] =
       await Promise.all([
         supabaseClient.from('subjects').select('*').order('sort_order'),
         supabaseClient.from('topics').select('*').order('sort_order'),
         supabaseClient.from('exams').select('*').order('created_at', { ascending: false }),
-        supabaseClient.from('questions').select('*').order('question_order'),
+        isAdmin
+          ? supabaseClient.from('questions').select('*').order('question_order')
+          : (user ? supabaseClient.rpc('get_catalog_questions') : { data: [] }),
         supabaseClient.from('flashcard_decks').select('*').order('created_at', { ascending: false }),
         supabaseClient.from('flashcards').select('*').order('card_order'),
         user ? supabaseClient.from('attempts').select('*').eq('user_id', user.id).order('created_at', { ascending: false }) : { data: [] },
-        user ? supabaseClient.from('wrong_answers').select('*').eq('user_id', user.id).order('last_wrong_at', { ascending: false }) : { data: [] },
+        user ? supabaseClient.rpc('get_my_wrong_answers_detail') : { data: [] },
         user ? supabaseClient.from('bookmarks').select('*').eq('user_id', user.id) : { data: [] },
         user ? supabaseClient.from('flashcard_progress').select('*').eq('user_id', user.id) : { data: [] },
         user ? supabaseClient.from('study_sessions').select('*').eq('user_id', user.id).order('study_date', { ascending: false }) : { data: [] },
@@ -395,8 +411,12 @@ export async function loadAllData(user) {
 // =====================================================================
 // ATTEMPTS, WRONG ANSWERS, BOOKMARKS, SESSIONS
 // =====================================================================
-export async function recordStudyActivity(user, { kind = 'practice', questions_done = 0, cards_done = 0, minutes_spent = 1 }) {
+export async function recordStudyActivity(user, { kind = 'practice', questions_done = 0, cards_done = 0, minutes_spent = 0 }) {
   if (!user) return null;
+  // In Supabase mode, study sessions & XP are recorded strictly inside server RPCs
+  if (mode === 'supabase') {
+    return await getCurrentUser();
+  }
   const studyDate = todayIsoDate();
   const yesterday = daysAgoIso(1);
   const twoDaysAgo = daysAgoIso(2);
@@ -419,7 +439,6 @@ export async function recordStudyActivity(user, { kind = 'practice', questions_d
     shieldUsed = true;
   }
 
-  // Tính XP tự động cho flashcard & pomodoro (phần bài làm do awardXp riêng xử lý)
   const sKey = currentSeasonKey();
   const autoXp = kind === 'flashcard'
     ? Math.max(0, Number(cards_done) || 0) * 3
@@ -432,20 +451,6 @@ export async function recordStudyActivity(user, { kind = 'practice', questions_d
     : {};
   void yesterday;
 
-  if (mode === 'supabase') {
-    await supabaseClient.from('study_sessions').insert({
-      user_id: user.id,
-      study_date: studyDate,
-      kind,
-      questions_done,
-      cards_done,
-      minutes_spent: Math.max(1, Math.round(minutes_spent)),
-    });
-    const updated = await updateProfile(user.id, { ...streakPatch, ...xpPatch });
-    if (updated) updated._shieldUsed = shieldUsed;
-    return updated;
-  }
-
   const db = await ensureLocalDb();
   db.study_sessions.push({
     id: uid('ss'),
@@ -454,7 +459,7 @@ export async function recordStudyActivity(user, { kind = 'practice', questions_d
     kind,
     questions_done,
     cards_done,
-    minutes_spent: Math.max(1, Math.round(minutes_spent)),
+    minutes_spent: Math.max(0, Math.round(minutes_spent)),
     created_at: new Date().toISOString(),
   });
   const uIdx = db.users.findIndex((u) => u.id === user.id);
@@ -469,6 +474,7 @@ export async function recordStudyActivity(user, { kind = 'practice', questions_d
 
 export async function awardXp(user, xpGain = 0, comboMax = 0) {
   if (!user) return null;
+  if (mode === 'supabase') return await getCurrentUser();
   const sKey = currentSeasonKey();
   const baseSeason = user.season_key === sKey ? Number(user.xp_season || 0) : 0;
   const gain = Math.max(0, Math.round(Number(xpGain) || 0));
@@ -479,6 +485,389 @@ export async function awardXp(user, xpGain = 0, comboMax = 0) {
     best_combo: Math.max(Number(user.best_combo || 0), Number(comboMax) || 0),
   };
   return await updateProfile(user.id, patch);
+}
+
+// =====================================================================
+// SERVER-AUTHORITATIVE EXAM, PRACTICE, FLASHCARD & POMODORO RPCS
+// =====================================================================
+export async function startExamSessionServer({
+  mode: examMode = 'exam',
+  exam_id = null,
+  subject_id = null,
+  challenge_id = null,
+  title = 'Bài luyện tập',
+  question_ids = [],
+  durationSeconds = 0,
+  instantFeedback = false,
+}) {
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('start_exam_session', {
+      p_mode: examMode,
+      p_exam_id: exam_id || null,
+      p_subject_id: subject_id || null,
+      p_challenge_id: challenge_id || null,
+      p_title: title || 'Bài luyện tập',
+      p_question_ids: question_ids || [],
+      p_duration_seconds: Math.max(0, Math.round(durationSeconds || 0)),
+      p_is_instant: Boolean(instantFeedback),
+    });
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  return {
+    session_id: uid('sess'),
+    started_at: new Date().toISOString(),
+    duration_seconds: challenge_id ? Math.max(60, durationSeconds || 900) : (instantFeedback ? 0 : Math.max(0, durationSeconds || 0)),
+    is_instant: challenge_id ? false : Boolean(instantFeedback),
+    question_ids,
+  };
+}
+
+export async function checkPracticeAnswer(questionId, answer) {
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('check_practice_answer', {
+      p_question_id: questionId,
+      p_answer: String(answer ?? ''),
+    });
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  const db = await ensureLocalDb();
+  const q = db.questions.find((x) => x.id === questionId);
+  if (!q) throw new Error('Không tìm thấy câu hỏi.');
+  const ev = evaluateQuestion(q, answer, true);
+  db._practiceReveals = db._practiceReveals || {};
+  db._practiceReveals[questionId] = Date.now();
+  writeLocalDb(db);
+  return {
+    question_id: q.id,
+    answered: ev.answered,
+    partial_answered: ev.partialAnswered,
+    is_correct: ev.isCorrect,
+    correct_subs: ev.correctSubs,
+    earned_points: ev.earnedPoints,
+    max_points: ev.maxPoints,
+    correct_answer: q.correct_answer,
+    explanation: q.explanation,
+  };
+}
+
+export async function getAttemptReview(attemptId) {
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('get_attempt_review', {
+      p_attempt_id: attemptId,
+    });
+    if (error) throw new Error(error.message);
+    return data || {};
+  }
+
+  const db = await ensureLocalDb();
+  const att = db.attempts.find((a) => a.id === attemptId);
+  if (!att) return {};
+  const qs = (att.question_ids || []).map((id) => db.questions.find((x) => x.id === id)).filter(Boolean);
+  const hasTf4 = qs.some((q) => q.type === 'tf4');
+  const reviews = {};
+  for (const q of qs) {
+    const ev = evaluateQuestion(q, att.answers?.[q.id], hasTf4);
+    reviews[q.id] = {
+      is_correct: ev.isCorrect,
+      correct_subs: ev.correctSubs,
+      earned_points: ev.earnedPoints,
+      max_points: ev.maxPoints,
+      correct_answer: q.correct_answer,
+      explanation: q.explanation,
+    };
+  }
+  return reviews;
+}
+
+export async function submitExamAttemptServer(user, sessionState, answers = {}) {
+  if (mode === 'supabase') {
+    if (!sessionState.session_id) throw new Error('Thiếu mã phiên làm bài.');
+    const { data, error } = await supabaseClient.rpc('submit_exam_attempt', {
+      p_session_id: sessionState.session_id,
+      p_answers: answers || {},
+    });
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  // Demo mode anti-spam parity
+  const db = await ensureLocalDb();
+  const today = todayIsoDate();
+  const elapsedSec = Math.max(1, Math.floor((Date.now() - (sessionState.startedAt || Date.now())) / 1000));
+  const qs = sessionState.questions || [];
+  const hasTf4 = qs.some((q) => q.type === 'tf4');
+  const isInstant = Boolean(sessionState.instantFeedback && !sessionState.challenge_id);
+  const minElapsed = Math.max(20, qs.length * 5);
+  const isFirstExam = Boolean(
+    sessionState.exam_id && !isInstant && !db.attempts.some((a) => a.user_id === user.id && a.exam_id === sessionState.exam_id && !a.is_instant)
+  );
+  const reveals = db._practiceReveals || {};
+  const anyReveal = !isInstant && qs.some((q) => reveals[q.id] && Date.now() - reveals[q.id] < 86400000);
+
+  db._qXpLog = db._qXpLog || {};
+  db._dailyXp = db._dailyXp || {};
+  const dayKey = `${user.id}|${today}`;
+  db._dailyXp[dayKey] = db._dailyXp[dayKey] || { xp_earned: 0, flashcard_xp: 0, pomodoro_count: 0 };
+
+  let correctCount = 0;
+  let wrongCount = 0;
+  let skippedCount = 0;
+  let answeredCount = 0;
+  let earned = 0;
+  let maxTotal = 0;
+  let baseXp = 0;
+  let comboXp = 0;
+  let curCombo = 0;
+  let maxCombo = 0;
+  let reviewBonus = 0;
+  const reviews = {};
+  const wrongResults = [];
+  const correctIds = [];
+
+  for (const q of qs) {
+    const ans = answers[q.id];
+    const ev = evaluateQuestion(q, ans, hasTf4);
+    earned += ev.earnedPoints;
+    maxTotal += ev.maxPoints;
+    if (ev.partialAnswered) answeredCount += 1;
+    else skippedCount += 1;
+    if (ev.isCorrect) {
+      correctCount += 1;
+      curCombo += 1;
+      if (curCombo > maxCombo) maxCombo = curCombo;
+      correctIds.push(q.id);
+    } else {
+      curCombo = 0;
+      if (ev.partialAnswered) wrongCount += 1;
+      wrongResults.push({ question_id: q.id, user_answer: String(ans ?? '') });
+    }
+
+    if (ev.partialAnswered) {
+      const logKey = `${user.id}|${q.id}`;
+      const log = db._qXpLog[logKey];
+      let mult = 0;
+      if (!log) {
+        mult = isInstant ? 0.5 : 1.0;
+        db._qXpLog[logKey] = { last: today };
+      } else if (log.last < today) {
+        mult = isInstant ? 0.15 : 0.3;
+        log.last = today;
+      }
+      if (!isInstant && reveals[q.id] && Date.now() - reveals[q.id] < 86400000) mult = 0;
+      if (mult > 0) {
+        const qb = q.type === 'tf4'
+          ? (ev.isCorrect ? 20 : ev.correctSubs * 4 + 1)
+          : (ev.isCorrect ? (q.difficulty === 'hard' ? 15 : q.difficulty === 'easy' ? 8 : 10) : 1);
+        const cb = ev.isCorrect && !isInstant
+          ? (curCombo >= 10 ? 15 : curCombo >= 5 ? 10 : curCombo >= 3 ? 5 : 0)
+          : 0;
+        baseXp += qb * mult;
+        comboXp += cb * mult;
+      }
+    }
+
+    reviews[q.id] = {
+      is_correct: ev.isCorrect,
+      correct_subs: ev.correctSubs,
+      earned_points: ev.earnedPoints,
+      max_points: ev.maxPoints,
+      correct_answer: q.correct_answer,
+      explanation: q.explanation,
+    };
+  }
+
+  const score = maxTotal > 0 ? Math.min(10, Number(((earned / maxTotal) * 10).toFixed(2))) : 0;
+  let completionBonus = 0;
+  let perfectBonus = 0;
+  if (!isInstant && qs.length > 0 && answeredCount * 2 >= qs.length && elapsedSec >= minElapsed && !anyReveal) {
+    if (isFirstExam || (!sessionState.exam_id && baseXp >= 15)) {
+      completionBonus = 25;
+      if (qs.length >= 3 && correctCount === qs.length) perfectBonus = 40;
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  for (const item of wrongResults) {
+    const existing = db.wrong_answers.find((w) => w.user_id === user.id && w.question_id === item.question_id);
+    if (existing) {
+      existing.wrong_count += 1;
+      existing.correct_streak = 0;
+      existing.last_user_answer = item.user_answer;
+      existing.mastered = false;
+      existing.manual_mastered = false;
+      existing.verified_mastered = false;
+      existing.last_wrong_at = nowIso;
+      existing.updated_at = nowIso;
+    } else {
+      db.wrong_answers.unshift({
+        id: uid('wa'),
+        user_id: user.id,
+        question_id: item.question_id,
+        wrong_count: 1,
+        correct_streak: 0,
+        last_user_answer: item.user_answer,
+        personal_note: '',
+        mastered: false,
+        manual_mastered: false,
+        verified_mastered: false,
+        rewarded_at: null,
+        last_wrong_at: nowIso,
+        updated_at: nowIso,
+      });
+    }
+  }
+  for (const qid of correctIds) {
+    const existing = db.wrong_answers.find((w) => w.user_id === user.id && w.question_id === qid);
+    if (existing && !isInstant && !(reveals[qid] && Date.now() - reveals[qid] < 86400000)) {
+      existing.correct_streak = (existing.correct_streak || 0) + 1;
+      const oldEnough = Date.now() - new Date(existing.last_wrong_at).getTime() >= 6 * 3600000;
+      if (oldEnough && (sessionState.mode === 'wrong_review' || existing.correct_streak >= 2)) {
+        if (!existing.verified_mastered && !existing.rewarded_at) {
+          reviewBonus += 10;
+          existing.rewarded_at = nowIso;
+        }
+        existing.verified_mastered = true;
+        existing.mastered = true;
+      }
+      existing.updated_at = nowIso;
+    }
+  }
+
+  const rawXp = Math.round(baseXp + comboXp) + completionBonus + perfectBonus + reviewBonus;
+  const rem = Math.max(0, 500 - db._dailyXp[dayKey].xp_earned);
+  const awardedXp = Math.min(rawXp, rem);
+  db._dailyXp[dayKey].xp_earned += awardedXp;
+
+  const isRanked = sessionState.mode === 'exam' && Boolean(sessionState.exam_id)
+    ? (!isInstant && isFirstExam && answeredCount * 2 >= qs.length && !anyReveal && elapsedSec >= minElapsed)
+    : (sessionState.mode === 'topic' && !isInstant && qs.length >= 5 && answeredCount * 2 >= qs.length && !anyReveal && elapsedSec >= minElapsed);
+
+  const minutesCap = sessionState.durationSeconds > 0 ? Math.max(1, Math.ceil(sessionState.durationSeconds / 60)) : Math.max(1, qs.length * 3);
+  const minutes = elapsedSec < 60 ? 0 : Math.min(minutesCap, Math.max(1, Math.round(elapsedSec / 60)));
+
+  const saved = {
+    id: uid('att'),
+    user_id: user.id,
+    mode: sessionState.mode,
+    exam_id: sessionState.exam_id || null,
+    subject_id: sessionState.subject_id || null,
+    title: sessionState.title,
+    total_questions: qs.length,
+    correct_count: correctCount,
+    wrong_count: wrongCount,
+    skipped_count: skippedCount,
+    score,
+    duration_seconds: elapsedSec,
+    question_ids: qs.map((q) => q.id),
+    answers,
+    is_ranked: isRanked,
+    is_instant: isInstant,
+    xp_awarded: awardedXp,
+    created_at: nowIso,
+  };
+  db.attempts.unshift(saved);
+
+  let challengeRecorded = false;
+  let challengeAlreadyScored = false;
+  if (sessionState.challenge_id && user.role !== 'admin' && !isInstant) {
+    const existsCh = (db.challenge_entries || []).some((e) => e.challenge_id === sessionState.challenge_id && e.user_id === user.id);
+    if (existsCh) {
+      challengeAlreadyScored = true;
+    } else {
+      db.challenge_entries.push({
+        id: uid('ce'),
+        challenge_id: sessionState.challenge_id,
+        user_id: user.id,
+        display_name: getPublicDisplayName(user),
+        avatar_color: user.avatar_color || '#4F46E5',
+        score,
+        correct_count: correctCount,
+        total_questions: qs.length,
+        duration_seconds: elapsedSec,
+        created_at: nowIso,
+      });
+      challengeRecorded = true;
+    }
+  }
+
+  const uIdx = db.users.findIndex((u) => u.id === user.id);
+  const sKey = currentSeasonKey();
+  if (uIdx !== -1) {
+    const u = db.users[uIdx];
+    const baseSeason = u.season_key === sKey ? Number(u.xp_season || 0) : 0;
+    u.xp_total = Number(u.xp_total || 0) + awardedXp;
+    u.xp_season = baseSeason + awardedXp;
+    u.season_key = sKey;
+    if (!isInstant) u.best_combo = Math.max(Number(u.best_combo || 0), maxCombo);
+  }
+  if (answeredCount > 0) {
+    db.study_sessions.push({
+      id: uid('ss'),
+      user_id: user.id,
+      study_date: today,
+      kind: 'practice',
+      questions_done: answeredCount,
+      cards_done: 0,
+      minutes_spent: minutes,
+      created_at: nowIso,
+    });
+  }
+  writeLocalDb(db);
+
+  return {
+    attempt_id: saved.id,
+    total: qs.length,
+    correct_count: correctCount,
+    wrong_count: wrongCount,
+    skipped_count: skippedCount,
+    answered_count: answeredCount,
+    score,
+    duration_seconds: elapsedSec,
+    minutes_spent: minutes,
+    is_ranked: isRanked,
+    is_instant: isInstant,
+    shield_used: false,
+    challenge_recorded: challengeRecorded,
+    challenge_already_scored: challengeAlreadyScored,
+    any_recent_reveal: anyReveal,
+    xp_info: {
+      baseXp: Math.round(baseXp),
+      comboXp: Math.round(comboXp),
+      completionBonus,
+      perfectBonus,
+      reviewBonus,
+      rawTotalXp: rawXp,
+      totalXp: awardedXp,
+      capped: awardedXp < rawXp,
+      maxCombo,
+    },
+    reviews,
+  };
+}
+
+export async function startPomodoroSession(minutes) {
+  const m = minutes === 50 ? 50 : 25;
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('start_pomodoro_session', { p_minutes: m });
+    if (error) throw new Error(error.message);
+    return data;
+  }
+  return { session_id: uid('pomo'), minutes: m, started_at: new Date().toISOString() };
+}
+
+export async function completePomodoroSession(sessionId, minutes) {
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('complete_pomodoro_session', { p_session_id: sessionId });
+    if (error) throw new Error(error.message);
+    return data;
+  }
+  const xpRaw = Math.max(10, Math.round((minutes || 25) * 1.1));
+  await recordStudyActivity(await getCurrentUser(), { kind: 'pomodoro', minutes_spent: minutes || 25 });
+  return { xp_awarded: xpRaw, daily_limit_reached: false, capped: false, shield_used: false };
 }
 
 export async function buyStreakShield(user) {
@@ -840,7 +1229,7 @@ export async function saveAttempt(user, attemptPayload, wrongQuestionResults = [
 
 export async function updateWrongAnswer(user, questionId, patch) {
   const clean = {};
-  if (patch.mastered !== undefined) clean.mastered = Boolean(patch.mastered);
+  if (patch.manual_mastered !== undefined) clean.manual_mastered = Boolean(patch.manual_mastered);
   if (patch.personal_note !== undefined) clean.personal_note = String(patch.personal_note);
   clean.updated_at = new Date().toISOString();
 
@@ -858,6 +1247,7 @@ export async function updateWrongAnswer(user, questionId, patch) {
   const row = db.wrong_answers.find((w) => w.user_id === user.id && w.question_id === questionId);
   if (row) {
     Object.assign(row, clean);
+    row.mastered = Boolean(row.verified_mastered || row.manual_mastered);
     writeLocalDb(db);
   }
 }
@@ -978,21 +1368,47 @@ export async function deleteFlashcard(cardId) {
 }
 
 export async function reviewFlashcard(user, cardId, prevProgress, quality) {
-  const next = computeSM2(prevProgress, quality);
-  const record = { user_id: user.id, card_id: cardId, ...next };
-
   if (mode === 'supabase') {
-    const { error } = await supabaseClient.from('flashcard_progress').upsert(record);
+    const { data, error } = await supabaseClient.rpc('submit_flashcard_review', {
+      p_card_id: cardId,
+      p_quality: Number(quality) || 3,
+    });
     if (error) throw new Error(error.message);
-    return record;
+    return data;
   }
 
   const db = await ensureLocalDb();
-  const idx = db.flashcard_progress.findIndex((p) => p.user_id === user.id && p.card_id === cardId);
-  if (idx >= 0) db.flashcard_progress[idx] = record;
-  else db.flashcard_progress.push(record);
+  const deckCards = db.flashcards.filter((c) => c.deck_id === db.flashcards.find((x) => x.id === cardId)?.deck_id).length;
+  const isDue = !prevProgress || new Date(prevProgress.due_at).getTime() <= Date.now();
+  const next = computeSM2(prevProgress, quality);
+  const record = { user_id: user.id, card_id: cardId, ...next };
+  if (isDue || quality === 1 || !prevProgress) {
+    const idx = db.flashcard_progress.findIndex((p) => p.user_id === user.id && p.card_id === cardId);
+    if (idx >= 0) db.flashcard_progress[idx] = record;
+    else db.flashcard_progress.push(record);
+  }
+  const counted = Boolean(isDue && quality >= 2 && deckCards >= 3);
+  if (counted) {
+    db.study_sessions.push({
+      id: uid('ss'),
+      user_id: user.id,
+      study_date: todayIsoDate(),
+      kind: 'flashcard',
+      questions_done: 0,
+      cards_done: 1,
+      minutes_spent: 0,
+      created_at: new Date().toISOString(),
+    });
+  }
   writeLocalDb(db);
-  return record;
+  return {
+    is_due: isDue,
+    counted,
+    deck_too_small: deckCards < 3,
+    xp_awarded: counted ? 3 : 0,
+    shield_used: false,
+    progress: record,
+  };
 }
 
 // =====================================================================

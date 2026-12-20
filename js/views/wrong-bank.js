@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { escapeHtml, renderRichText } from '../math.js';
 import { getQuestionById, getSubjectById, getTopicById, refreshData, state, triggerRender } from '../store.js';
 import { confirmDialog, showToast } from '../toast.js';
-import { formatAnswerText, formatDateTimeVi } from '../utils.js';
+import { formatAnswerText, formatDateTimeVi, isWrongItemMastered } from '../utils.js';
 import { startExamSession } from './exam.js';
 
 let statusFilter = 'active'; // 'active' | 'mastered' | 'all'
@@ -17,22 +17,23 @@ export function renderWrongBankView() {
     .map((w) => ({ ...w, question: getQuestionById(w.question_id) }))
     .filter((item) => Boolean(item.question));
 
-  const activeTotal = joined.filter((x) => !x.mastered).length;
-  const masteredTotal = joined.filter((x) => x.mastered).length;
+  const activeTotal = joined.filter((x) => !isWrongItemMastered(x)).length;
+  const masteredTotal = joined.filter((x) => isWrongItemMastered(x)).length;
 
   const filtered = joined.filter((item) => {
-    if (statusFilter === 'active' && item.mastered) return false;
-    if (statusFilter === 'mastered' && !item.mastered) return false;
+    const isM = isWrongItemMastered(item);
+    if (statusFilter === 'active' && isM) return false;
+    if (statusFilter === 'mastered' && !isM) return false;
     if (subjectFilter !== 'all' && item.question.subject_id !== subjectFilter) return false;
     if (searchText) {
       const q = searchText.toLowerCase();
-      const hay = `${item.question.content} ${item.personal_note || ''} ${item.question.explanation || ''}`.toLowerCase();
+      const hay = `${item.question.content} ${item.personal_note || ''} ${item.explanation || item.question.explanation || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
 
-  const activeFiltered = filtered.filter((x) => !x.mastered);
+  const activeFiltered = filtered.filter((x) => !isWrongItemMastered(x));
 
   return `
     <div class="page-header">
@@ -83,14 +84,21 @@ export function renderWrongBankView() {
           const topic = getTopicById(q.topic_id);
           const isOpen = expandedSolutions.has(q.id);
           const isEditingNote = editingNoteId === q.id;
+          const isM = isWrongItemMastered(item);
+          const ansRight = item.correct_answer ?? q.correct_answer;
+          const explText = item.explanation ?? q.explanation;
           return `
-            <div class="card wrong-card ${item.mastered ? 'mastered' : ''}">
+            <div class="card wrong-card ${isM ? 'mastered' : ''}">
               <div class="flex items-center justify-between flex-wrap gap-2">
                 <div class="flex items-center gap-2 flex-wrap">
                   ${sub ? `<span class="badge badge-neutral">${escapeHtml(sub.name)}</span>` : ''}
                   ${topic ? `<span class="badge badge-primary">${escapeHtml(topic.name)}</span>` : ''}
                   <span class="badge badge-danger">Sai ${item.wrong_count} lần</span>
-                  ${item.mastered ? `<span class="badge badge-success">${icon('check', 12)} Đã nắm vững</span>` : ''}
+                  ${item.verified_mastered
+                    ? `<span class="badge badge-success" title="Đã làm đúng lại qua kiểm tra — được tính lên BXH Diệt câu sai">${icon('check', 12)} Đã kiểm chứng</span>`
+                    : item.manual_mastered
+                      ? `<span class="badge badge-neutral" title="Chỉ ẩn cá nhân — cần làm đúng lại sau 6 giờ để tính BXH">Tự đánh dấu</span>`
+                      : ''}
                 </div>
                 <span class="text-xs text-muted">Cập nhật: ${formatDateTimeVi(item.last_wrong_at)}</span>
               </div>
@@ -104,14 +112,14 @@ export function renderWrongBankView() {
                 </div>
                 <div class="compare-box right-ans">
                   <div class="text-xs fw-700 text-success mb-1">Đáp án đúng</div>
-                  <div class="rich-text fw-600">${renderRichText(formatAnswerText(q, q.correct_answer))}</div>
+                  <div class="rich-text fw-600">${renderRichText(formatAnswerText(q, ansRight))}</div>
                 </div>
               </div>
 
-              ${isOpen && q.explanation ? `
+              ${isOpen && explText ? `
                 <div class="card-soft">
                   <div class="text-xs fw-700 text-primary mb-1">Lời giải chi tiết</div>
-                  <div class="rich-text text-sm">${renderRichText(q.explanation)}</div>
+                  <div class="rich-text text-sm">${renderRichText(explText)}</div>
                 </div>
               ` : ''}
 
@@ -142,9 +150,11 @@ export function renderWrongBankView() {
                   </button>
                 </div>
                 <div class="flex gap-2 flex-wrap">
-                  <button class="btn ${item.mastered ? 'btn-secondary' : 'btn-success'} btn-sm" data-toggle-mastered="${escapeHtml(q.id)}" data-cur-mastered="${item.mastered ? '1' : '0'}">
-                    ${icon('check', 14)} ${item.mastered ? 'Cần ôn lại' : 'Đánh dấu đã vững'}
-                  </button>
+                  ${item.verified_mastered ? '' : `
+                    <button class="btn ${item.manual_mastered ? 'btn-secondary' : 'btn-success'} btn-sm" data-toggle-mastered="${escapeHtml(q.id)}" data-cur-mastered="${item.manual_mastered ? '1' : '0'}" title="Chỉ ẩn/hiện cá nhân — BXH tính câu đã làm đúng lại sau 6 giờ">
+                      ${icon('check', 14)} ${item.manual_mastered ? 'Bỏ ẩn cá nhân' : 'Ẩn đã thuộc'}
+                    </button>
+                  `}
                   <button class="btn-icon" data-del-wrong="${escapeHtml(q.id)}" title="Xóa khỏi sổ tay">${icon('trash', 16)}</button>
                 </div>
               </div>
@@ -186,12 +196,12 @@ export function bindWrongBankEvents() {
 
   document.getElementById('repractice-wrong-btn')?.addEventListener('click', () => {
     const candidates = state.wrongAnswers
-      .filter((w) => !w.mastered && (subjectFilter === 'all' || getQuestionById(w.question_id)?.subject_id === subjectFilter))
+      .filter((w) => !isWrongItemMastered(w) && (subjectFilter === 'all' || getQuestionById(w.question_id)?.subject_id === subjectFilter))
       .map((w) => getQuestionById(w.question_id))
       .filter(Boolean);
     const fallbackAll = candidates.length
       ? candidates
-      : state.wrongAnswers.filter((w) => !w.mastered).map((w) => getQuestionById(w.question_id)).filter(Boolean);
+      : state.wrongAnswers.filter((w) => !isWrongItemMastered(w)).map((w) => getQuestionById(w.question_id)).filter(Boolean);
     if (!fallbackAll.length) return;
     startExamSession({
       mode: 'wrong_review',
@@ -200,7 +210,7 @@ export function bindWrongBankEvents() {
       title: `Ôn tập lại ${fallbackAll.length} câu từng làm sai`,
       questions: fallbackAll,
       durationSeconds: 0,
-      instantFeedback: true,
+      instantFeedback: false,
     });
   });
 
@@ -239,9 +249,9 @@ export function bindWrongBankEvents() {
     btn.addEventListener('click', async () => {
       const qid = btn.dataset.toggleMastered;
       const cur = btn.dataset.curMastered === '1';
-      await db.updateWrongAnswer(state.user, qid, { mastered: !cur });
+      await db.updateWrongAnswer(state.user, qid, { manual_mastered: !cur });
       await refreshData();
-      showToast(!cur ? 'Đã đánh dấu nắm vững câu này!' : 'Đã chuyển lại sang danh sách cần ôn.', 'success');
+      showToast(!cur ? 'Đã ẩn tạm câu này (BXH chỉ tính khi làm đúng lại sau 6 giờ).' : 'Đã đưa lại vào danh sách cần ôn.', 'info');
       triggerRender();
     });
   });

@@ -4,13 +4,13 @@ import { icon } from '../icons.js';
 import { escapeHtml, renderRichText } from '../math.js';
 import { getQuestionById, getSubjectById, refreshData, state, triggerRender } from '../store.js';
 import { openModal, showToast } from '../toast.js';
-import { checkAnswer, downloadFile, formatAnswerText, formatDateTimeVi, formatDuration } from '../utils.js';
+import { downloadFile, formatAnswerText, formatDateTimeVi, formatDuration, getEffectiveStreak } from '../utils.js';
 
 function computeBadges() {
   const attemptsCount = state.attempts.length;
   const bestScore = attemptsCount ? Math.max(...state.attempts.map((a) => Number(a.score || 0))) : 0;
   const streak = Math.max(Number(state.user?.streak_count || 0), Number(state.user?.longest_streak || 0));
-  const masteredWrong = state.wrongAnswers.filter((w) => w.mastered).length;
+  const masteredWrong = state.wrongAnswers.filter((w) => w.verified_mastered).length;
   const reviewedCards = state.flashcardProgress.length;
   const totalQ = state.attempts.reduce((a, b) => a + (Number(b.total_questions) || 0), 0);
 
@@ -24,8 +24,14 @@ function computeBadges() {
   ];
 }
 
-function openAttemptReplayModal(attempt) {
+async function openAttemptReplayModal(attempt) {
   const qList = (attempt.question_ids || []).map((id) => getQuestionById(id)).filter(Boolean);
+  let reviews = {};
+  try {
+    reviews = await db.getAttemptReview(attempt.id);
+  } catch (err) {
+    showToast(`Không tải được chi tiết lời giải: ${err.message}`, 'error');
+  }
   openModal({
     title: `Xem lại: ${attempt.title}`,
     wide: true,
@@ -33,22 +39,28 @@ function openAttemptReplayModal(attempt) {
       <div class="flex items-center gap-3 flex-wrap mb-3">
         <span class="badge badge-primary">Điểm: ${Number(attempt.score || 0).toFixed(1)}/10</span>
         <span class="badge badge-success">Đúng: ${attempt.correct_count}/${attempt.total_questions}</span>
+        ${attempt.is_ranked ? `<span class="badge badge-info">Tính BXH</span>` : `<span class="badge badge-neutral">Luyện tập / Lặp lại</span>`}
+        ${Number(attempt.xp_awarded || 0) > 0 ? `<span class="badge badge-warning">+${attempt.xp_awarded} XP</span>` : ''}
         <span class="text-xs text-muted">${formatDateTimeVi(attempt.created_at)} • ${formatDuration(attempt.duration_seconds)}</span>
       </div>
       ${qList.length === 0 ? `<p class="text-muted text-sm">Một số câu hỏi của bài làm này đã bị xóa khỏi ngân hàng đề.</p>` : `
         <div class="flex-col gap-3">
           ${qList.map((q, idx) => {
             const ans = attempt.answers?.[q.id];
-            const ok = checkAnswer(q, ans);
+            const rev = reviews[q.id] || {};
+            const ok = Boolean(rev.is_correct);
+            const isPartialTf4 = q.type === 'tf4' && !ok && Number(rev.correct_subs || 0) > 0;
             return `
-              <div class="card-soft" style="border-left:4px solid ${ok ? 'var(--success)' : 'var(--danger)'};">
+              <div class="card-soft" style="border-left:4px solid ${ok ? 'var(--success)' : isPartialTf4 ? 'var(--warning)' : 'var(--danger)'};">
                 <div class="flex items-center gap-2 mb-1">
-                  <span class="badge ${ok ? 'badge-success' : 'badge-danger'}">Câu ${idx + 1}: ${ok ? 'Đúng' : 'Sai'}</span>
+                  <span class="badge ${ok ? 'badge-success' : isPartialTf4 ? 'badge-warning' : 'badge-danger'}">
+                    Câu ${idx + 1}: ${ok ? 'Đúng' : isPartialTf4 ? `Đúng ${rev.correct_subs}/4 ý` : 'Sai'}
+                  </span>
                 </div>
                 <div class="rich-text fw-600 text-sm mb-2">${renderRichText(q.content)}</div>
                 <div class="text-xs mb-1"><strong>Bạn chọn:</strong> <span class="${ok ? 'text-success' : 'text-danger'} rich-text">${renderRichText(formatAnswerText(q, ans))}</span></div>
-                <div class="text-xs mb-2"><strong>Đáp án đúng:</strong> <span class="text-success rich-text">${renderRichText(formatAnswerText(q, q.correct_answer))}</span></div>
-                ${q.explanation ? `<div class="text-xs text-secondary rich-text" style="border-top:1px solid var(--border);padding-top:6px;"><strong>Lời giải:</strong> ${renderRichText(q.explanation)}</div>` : ''}
+                <div class="text-xs mb-2"><strong>Đáp án đúng:</strong> <span class="text-success rich-text">${renderRichText(formatAnswerText(q, rev.correct_answer))}</span></div>
+                ${rev.explanation ? `<div class="text-xs text-secondary rich-text" style="border-top:1px solid var(--border);padding-top:6px;"><strong>Lời giải:</strong> ${renderRichText(rev.explanation)}</div>` : ''}
               </div>
             `;
           }).join('')}
@@ -94,7 +106,7 @@ export function renderProgressView() {
         <div class="kpi-icon" style="background:var(--info-soft);color:var(--info);">${icon('clock', 20)}</div>
       </div>
       <div class="card kpi-card">
-        <div><div class="kpi-label">Kỷ lục chuỗi ngày</div><div class="kpi-value">${user?.longest_streak || 0} <span class="text-sm text-muted fw-600">ngày</span></div><div class="kpi-foot">Hiện tại: ${user?.streak_count || 0} ngày</div></div>
+        <div><div class="kpi-label">Kỷ lục chuỗi ngày</div><div class="kpi-value">${user?.longest_streak || 0} <span class="text-sm text-muted fw-600">ngày</span></div><div class="kpi-foot">Hiện tại: ${getEffectiveStreak(user)} ngày</div></div>
         <div class="kpi-icon" style="background:var(--warning-soft);color:var(--warning);">${icon('flame', 20)}</div>
       </div>
     </div>

@@ -11,7 +11,7 @@ import {
   navigate,
   state,
 } from '../store.js';
-import { checkAnswer, daysAgoIso, formatDateTimeVi, formatDuration, todayIsoDate } from '../utils.js';
+import { daysAgoIso, formatDateTimeVi, formatDuration, getEffectiveStreak, todayIsoDate } from '../utils.js';
 
 function getWeeklyData() {
   const labels = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -36,12 +36,9 @@ function getSubjectMastery() {
     let total = 0;
     let correct = 0;
     for (const att of state.attempts) {
-      for (const qid of att.question_ids || []) {
-        const q = state.questions.find((x) => x.id === qid);
-        if (q && q.subject_id === sub.id) {
-          total += 1;
-          if (checkAnswer(q, att.answers?.[qid])) correct += 1;
-        }
+      if (att.subject_id === sub.id) {
+        total += Number(att.total_questions || 0);
+        correct += Number(att.correct_count || 0);
       }
     }
     const pct = total > 0 ? Math.round((correct / total) * 100) : 0;
@@ -58,8 +55,9 @@ export function renderDashboardView() {
   const goalPct = Math.min(100, Math.round((todayQ / goal) * 100));
   const wrongDue = getDueWrongCount();
   const fcDue = getDueFlashcardsCount();
-  const avgScore = state.attempts.length
-    ? (state.attempts.reduce((a, b) => a + Number(b.score || 0), 0) / state.attempts.length).toFixed(1)
+  const rankedAttempts = state.attempts.filter((a) => a.is_ranked !== false);
+  const avgScore = rankedAttempts.length
+    ? (rankedAttempts.reduce((a, b) => a + Number(b.score || 0), 0) / rankedAttempts.length).toFixed(1)
     : '—';
   const totalQuestionsDone = state.attempts.reduce((a, b) => a + Number(b.total_questions || 0), 0);
   const weekly = getWeeklyData();
@@ -105,7 +103,7 @@ export function renderDashboardView() {
         <div>
           <div class="kpi-label">Điểm trung bình</div>
           <div class="kpi-value">${avgScore}</div>
-          <div class="kpi-foot">${state.attempts.length} lượt làm bài</div>
+          <div class="kpi-foot">${rankedAttempts.length} bài tính BXH • ${state.attempts.length} tổng lượt</div>
         </div>
         <div class="kpi-icon" style="background:var(--primary-soft);color:var(--primary);">${icon('target', 21)}</div>
       </div>
@@ -131,7 +129,7 @@ export function renderDashboardView() {
       <div class="card kpi-card">
         <div>
           <div class="kpi-label">Chuỗi ngày học</div>
-          <div class="kpi-value">${user?.streak_count || 0} <span class="text-sm text-muted fw-600">ngày</span></div>
+          <div class="kpi-value">${getEffectiveStreak(user)} <span class="text-sm text-muted fw-600">ngày</span></div>
           <div class="kpi-foot">Kỷ lục: ${user?.longest_streak || 0} ngày • ${totalQuestionsDone} câu</div>
         </div>
         <div class="kpi-icon" style="background:var(--warning-soft);color:var(--warning);">${icon('flame', 21)}</div>

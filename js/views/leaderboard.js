@@ -259,13 +259,17 @@ function openTierGuideModal() {
           `).join('')}
         </div>
         <div class="card-soft text-xs text-secondary" style="line-height:1.75;">
-          <strong>Cách kiếm XP nhanh:</strong><br/>
-          • Đúng câu Dễ / TB / Khó: <strong>+8 / +10 / +15 XP</strong> (sai vẫn +2 XP khuyến khích)<br/>
+          <strong>Cách kiếm XP công bằng (chống cày điểm):</strong><br/>
+          • Đúng câu Dễ / TB / Khó: <strong>+8 / +10 / +15 XP</strong> (Đúng/Sai 4 ý: tối đa <strong>+20 XP</strong>; câu bỏ trống = <strong>0 XP</strong>)<br/>
           • <strong>Combo</strong> đúng liên tiếp ≥3 / ≥5 / ≥10 câu: thưởng <strong>+5 / +10 / +15 XP/câu</strong><br/>
-          • Hoàn thành đề thi: <strong>+25 XP</strong> • Đạt 10/10: thưởng thêm <strong>+40 XP</strong><br/>
-          • Ôn & làm chủ câu sai: <strong>+10 XP/câu</strong> • Lật Flashcard: <strong>+3 XP/thẻ</strong><br/>
-          • Hoàn thành phiên Pomodoro: <strong>~1.1 XP/phút</strong><br/>
-          • Đổi <strong>${SHIELD_COST_XP} XP</strong> lấy 1 <strong>Khiên giữ chuỗi</strong> (tự động bảo vệ streak nếu lỡ bận 1 ngày!).
+          • Hoàn thành đề thi lần đầu (≥50% câu, đủ thời gian): <strong>+25 XP</strong> • Đạt 10/10: thưởng thêm <strong>+40 XP</strong><br/>
+          • <strong>Làm lại cùng câu hỏi:</strong> lần đầu <strong>100% XP</strong>, ngày hôm sau <strong>30% XP</strong>, làm lại trong cùng ngày <strong>0 XP</strong><br/>
+          • <strong>Trần XP mỗi ngày:</strong> tối đa <strong>500 XP/ngày</strong> (Flashcard đến hạn & bộ ≥3 thẻ: tối đa <strong>150 XP/ngày</strong>)<br/>
+          • <strong>Diệt câu sai:</strong> thưởng <strong>+10 XP/câu</strong> (1 lần duy nhất) khi làm đúng lại sau <strong>≥6 giờ</strong><br/>
+          • <strong>Pomodoro:</strong> xác thực thời gian thực ở máy chủ (tối đa <strong>8 phiên/ngày</strong>)<br/>
+          • <strong>Chế độ Xem giải ngay:</strong> giảm XP (50% tối đa), không tính <strong>Điểm TB / BXH / điểm tuyệt đối</strong><br/>
+          • <strong>Phòng thách đấu:</strong> chỉ tính <strong>lần nộp đầu tiên</strong> làm điểm chính thức; tối đa tạo 5 phòng/ngày<br/>
+          • Đổi <strong>${SHIELD_COST_XP} XP</strong> lấy 1 <strong>Khiên giữ chuỗi</strong> (tự bảo vệ streak khi bận 1 ngày).
         </div>
       </div>
     `,
@@ -510,7 +514,8 @@ export function renderLeaderboardView() {
             const sub = getSubjectById(ch.subject_id);
             const entries = ch.entries || [];
             const myEntry = entries.find((e) => e.user_id === user?.id);
-            const canDel = user?.role === 'admin' || ch.creator_id === user?.id;
+            const hasOtherEntries = entries.some((e) => e.user_id !== user?.id);
+            const canDel = user?.role === 'admin' || (ch.creator_id === user?.id && !hasOtherEntries);
             return `
               <div class="card flex-col gap-3">
                 <div class="flex items-start justify-between gap-2">
@@ -546,7 +551,7 @@ export function renderLeaderboardView() {
                 </div>
 
                 <button class="btn btn-primary w-full" data-start-ch="${escapeHtml(ch.id)}">
-                  ${icon('play', 15)} ${myEntry ? `Thách đấu lại (Cao nhất: ${Number(myEntry.score).toFixed(1)})` : 'Nhận thách đấu ngay'}
+                  ${icon('play', 15)} ${myEntry ? `Luyện lại (Điểm chính thức: ${Number(myEntry.score).toFixed(1)})` : 'Nhận thách đấu ngay'}
                 </button>
               </div>
             `;
