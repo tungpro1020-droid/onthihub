@@ -122,7 +122,7 @@ export function renderProgressView() {
           <div class="grid grid-2">
             <div class="field">
               <label class="field-label">Khối lớp</label>
-              <input class="input" name="grade_level" value="${escapeHtml(user?.grade_level || 'Lớp 12')}" />
+              <input class="input" name="grade_level" value="${escapeHtml(user?.grade_level || '')}" placeholder="Để trống nếu không cần" />
             </div>
             <div class="field">
               <label class="field-label">Mục tiêu câu / ngày</label>

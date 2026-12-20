@@ -73,7 +73,7 @@ export function renderDashboardView() {
     <div class="hero-banner">
       <div>
         <div class="text-xs fw-700" style="text-transform:uppercase;letter-spacing:0.08em;opacity:0.85;margin-bottom:6px;">
-          ${escapeHtml(user?.grade_level || 'Học sinh')} • ${escapeHtml(todayIsoDate().split('-').reverse().join('/'))}
+          ${escapeHtml(user?.role === 'admin' ? 'Quản trị viên' : (user?.grade_level || 'Học sinh'))} • ${escapeHtml(todayIsoDate().split('-').reverse().join('/'))}
         </div>
         <h1 class="hero-greeting">${greet}, ${escapeHtml(user?.full_name || 'bạn')}!</h1>
         <p class="hero-desc">

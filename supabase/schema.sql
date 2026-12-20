@@ -107,8 +107,10 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
-  IF NEW.role IS DISTINCT FROM OLD.role AND NOT private.is_admin() THEN
-    RAISE EXCEPTION 'Không được phép tự thay đổi quyền tài khoản (role).';
+  IF NEW.role IS DISTINCT FROM OLD.role THEN
+    IF current_setting('role', true) IN ('anon', 'authenticated') AND NOT private.is_admin() THEN
+      RAISE EXCEPTION 'Không được phép tự thay đổi quyền tài khoản (role).';
+    END IF;
   END IF;
   RETURN NEW;
 END;
