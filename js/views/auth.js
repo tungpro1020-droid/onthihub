@@ -1,3 +1,9 @@
+import {
+  bindSeasonPickerEvents,
+  renderAuthAtmosphere,
+  renderSeasonPicker,
+  SANTA_HAT_SVG,
+} from '../components/atmosphere.js';
 import { APP_CONFIG } from '../config.js';
 import * as db from '../db.js';
 import { icon } from '../icons.js';
@@ -15,9 +21,10 @@ export function renderAuthView() {
 
   return `
     <div class="auth-page">
+      ${renderAuthAtmosphere()}
       <section class="auth-hero">
         <div class="auth-hero-brand">
-          <div class="brand-mark">${icon('grad', 22)}</div>
+          <div class="brand-mark">${SANTA_HAT_SVG}${icon('grad', 22)}</div>
           <div>
             <div class="brand-name" style="font-size:20px;">ÔnThiHub</div>
             <div class="brand-tag">Nền tảng ôn thi đa môn</div>
@@ -25,6 +32,7 @@ export function renderAuthView() {
         </div>
 
         <div class="auth-hero-content">
+          <div class="festive-banner-chip">🎄 Chúc bạn mùa Noel an lành & bứt phá điểm thi!</div>
           <div class="auth-eyebrow">${icon('sparkles', 14)} Hỗ trợ công thức Toán - Lý - Hóa (LaTeX)</div>
           <h1 class="auth-hero-title">
             Ôn thi hiệu quả hơn, <span class="gradient-text">bứt phá điểm số</span> mỗi ngày.
@@ -75,9 +83,12 @@ export function renderAuthView() {
       </section>
 
       <section class="auth-panel">
-        <button class="btn-icon auth-theme-toggle" id="auth-theme-btn" title="Đổi giao diện Sáng / Tối">
-          ${icon(state.theme === 'dark' ? 'sun' : 'moon', 18)}
-        </button>
+        <div class="auth-top-actions">
+          ${renderSeasonPicker('auth')}
+          <button class="btn-icon" id="auth-theme-btn" title="Đổi giao diện Sáng / Tối">
+            ${icon(state.theme === 'dark' ? 'sun' : 'moon', 18)}
+          </button>
+        </div>
 
         <div class="auth-card">
           <div class="tabs w-full mb-4" style="display:grid;grid-template-columns:1fr 1fr;">
@@ -162,6 +173,7 @@ export function renderAuthView() {
 }
 
 export function bindAuthEvents() {
+  bindSeasonPickerEvents();
   document.getElementById('auth-theme-btn')?.addEventListener('click', toggleTheme);
 
   document.querySelectorAll('[data-auth-tab]').forEach((btn) => {

@@ -1,3 +1,9 @@
+import {
+  bindSeasonPickerEvents,
+  renderSeasonPicker,
+  renderTopbarLights,
+  SANTA_HAT_SVG,
+} from './atmosphere.js';
 import * as db from '../db.js';
 import { getTierByXp } from '../gamification.js';
 import { icon } from '../icons.js';
@@ -48,7 +54,7 @@ export function renderShell(innerHtml) {
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
       <aside class="sidebar" id="app-sidebar" aria-label="Điều hướng chính">
         <a href="#/dashboard" class="sidebar-brand">
-          <div class="brand-mark">${icon('grad', 22)}</div>
+          <div class="brand-mark">${SANTA_HAT_SVG}${icon('grad', 22)}</div>
           <div>
             <div class="brand-name">ÔnThiHub</div>
             <div class="brand-tag">Ôn thi thông minh</div>
@@ -100,6 +106,7 @@ export function renderShell(innerHtml) {
           </div>
 
           <div class="topbar-right">
+            ${renderSeasonPicker('topbar')}
             <button class="pomodoro-pill ${isPomodoroRunning() ? 'running' : ''}" id="topbar-pomo-pill" title="Bật đồng hồ tập trung Pomodoro">
               ${icon('timer', 15)}
               <span class="pomo-pill-text hide-mobile">${isPomodoroRunning() ? getPomodoroLabel() : 'Pomodoro'}</span>
@@ -116,6 +123,7 @@ export function renderShell(innerHtml) {
               ${icon(state.theme === 'dark' ? 'sun' : 'moon', 18)}
             </button>
           </div>
+          ${renderTopbarLights()}
         </header>
 
         <main class="main-content view-enter">
@@ -135,6 +143,7 @@ export function renderShell(innerHtml) {
 }
 
 export function bindShellEvents() {
+  bindSeasonPickerEvents();
   const sidebar = document.getElementById('app-sidebar');
   const backdrop = document.getElementById('sidebar-backdrop');
   const closeDrawer = () => {

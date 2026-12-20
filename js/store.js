@@ -5,12 +5,14 @@ import * as db from './db.js';
 import { todayIsoDate } from './utils.js';
 
 const THEME_KEY = 'onthihub_theme';
+const SEASON_KEY = 'onthihub_season';
 const SESSION_EXAM_KEY = 'onthihub_active_exam_v1';
 
 export const state = {
   user: null,
   backendMode: 'demo',
   theme: 'light',
+  season: 'noel', // 'noel' | 'aurora' | 'classic'
   route: 'dashboard',
   routeParam: '',
   subjects: [],
@@ -45,6 +47,20 @@ export function initTheme() {
   const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   state.theme = saved || (prefersDark ? 'dark' : 'light');
   document.documentElement.setAttribute('data-theme', state.theme);
+
+  const savedSeason = localStorage.getItem(SEASON_KEY);
+  const isDecember = new Date().getMonth() === 11;
+  state.season = savedSeason || (isDecember ? 'noel' : 'aurora');
+  document.documentElement.setAttribute('data-season', state.season);
+}
+
+export function setSeason(seasonId) {
+  const allowed = ['noel', 'aurora', 'classic'];
+  const next = allowed.includes(seasonId) ? seasonId : 'aurora';
+  state.season = next;
+  localStorage.setItem(SEASON_KEY, next);
+  document.documentElement.setAttribute('data-season', next);
+  triggerRender();
 }
 
 export function toggleTheme() {

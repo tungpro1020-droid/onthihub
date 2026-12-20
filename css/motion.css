@@ -1,0 +1,278 @@
+/* =====================================================================
+ * ÔnThiHub Interactive Motion & Physics Layer
+ * Keeps existing colors untouched — adds life, depth, and tactile feel
+ * ===================================================================== */
+
+/* ---- CURSOR AMBIENT SPOTLIGHT (Auth page) ---- */
+.cursor-spotlight {
+  position: absolute;
+  width: 440px;
+  height: 440px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, var(--aurora-1) 0%, var(--aurora-3) 34%, transparent 70%);
+  opacity: 0;
+  transition: opacity 350ms ease;
+  filter: blur(28px);
+  will-change: left, top;
+}
+.auth-page.cursor-active .cursor-spotlight {
+  opacity: 0.75;
+}
+[data-season="classic"] .cursor-spotlight {
+  display: none;
+}
+
+/* ---- FLOATING REAL LATEX LAYER ---- */
+.floating-symbols {
+  display: block; /* visible on Noel & Aurora; subtle on Classic */
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+[data-season="classic"] .floating-symbols {
+  display: none;
+}
+
+.latex-float-item {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: var(--surface-glass);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--float-color, var(--primary));
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  user-select: none;
+  will-change: transform, opacity;
+  opacity: 0.62;
+  transition: border-color 260ms ease, box-shadow 260ms ease, opacity 260ms ease;
+}
+[data-theme="dark"] .latex-float-item {
+  opacity: 0.68;
+  box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.52);
+}
+.latex-float-item.is-bare {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 0;
+  font-weight: 800;
+  opacity: 0.50;
+}
+.latex-float-item.is-near {
+  opacity: 0.96;
+  border-color: var(--float-color, var(--primary));
+  box-shadow: 0 14px 32px -8px color-mix(in srgb, var(--float-color, var(--primary)) 40%, transparent);
+}
+.latex-float-item.is-bare.is-near {
+  text-shadow: 0 0 22px color-mix(in srgb, var(--float-color, var(--primary)) 65%, transparent);
+}
+.latex-float-item .katex {
+  font-size: 1.04em;
+  color: inherit;
+}
+
+/* ---- TACTILE INTERACTIVE BUTTONS (Spotlight + Shimmer + Magnetic + Ripple) ---- */
+.btn,
+.season-trigger,
+.lb-cat-pill,
+.tab-btn,
+.pomodoro-pill {
+  position: relative;
+  overflow: hidden;
+  will-change: transform;
+}
+
+/* Cursor-tracking radial sheen inside buttons */
+.btn::after,
+.season-trigger::after,
+.lb-cat-pill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    120px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.34),
+    transparent 65%
+  );
+  transition: opacity 220ms ease;
+}
+.btn-secondary::after,
+.btn-ghost::after,
+.season-trigger::after,
+.lb-cat-pill:not(.active)::after {
+  background: radial-gradient(
+    120px circle at var(--mx, 50%) var(--my, 50%),
+    var(--primary-soft),
+    transparent 70%
+  );
+}
+.btn:hover::after,
+.season-trigger:hover::after,
+.lb-cat-pill:hover::after {
+  opacity: 1;
+}
+
+/* Diagonal liquid shimmer sweep on primary CTA buttons */
+.btn-primary::before,
+.hero-btn-white::before,
+.lb-cat-pill.active::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -85%;
+  width: 60%;
+  height: 100%;
+  pointer-events: none;
+  background: linear-gradient(
+    110deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.36) 50%,
+    transparent 100%
+  );
+  transform: skewX(-20deg);
+  transition: left 620ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.btn-primary:hover::before,
+.hero-btn-white:hover::before,
+.lb-cat-pill.active:hover::before {
+  left: 135%;
+}
+
+/* Snappy spring press feedback */
+.btn:active:not(:disabled),
+.season-trigger:active,
+.lb-cat-pill:active,
+.tab-btn:active,
+.option-item:active:not(:disabled),
+.tf-btn:active:not(:disabled),
+.rating-btn:active {
+  transform: scale(0.965) !important;
+  transition-duration: 90ms;
+}
+
+/* Expanding click ripple circle */
+.ui-ripple {
+  position: absolute;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0);
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.42);
+  animation: rippleExpand 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.btn-secondary .ui-ripple,
+.btn-ghost .ui-ripple,
+.btn-soft .ui-ripple,
+.season-trigger .ui-ripple,
+.tab-btn .ui-ripple,
+.lb-cat-pill:not(.active) .ui-ripple,
+.option-item .ui-ripple {
+  background: color-mix(in srgb, var(--primary) 24%, transparent);
+}
+@keyframes rippleExpand {
+  to {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0;
+  }
+}
+
+/* ---- MAGNETIC GLIDE RESET ---- */
+.is-magnetic {
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, filter 180ms ease, background 180ms ease, border-color 180ms ease;
+}
+
+/* ---- INTERACTIVE 3D TILT + SPECULAR GLARE ON CARDS ---- */
+.tilt-card {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease, border-color 200ms ease;
+  will-change: transform;
+}
+.tilt-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    260px circle at var(--gx, 50%) var(--gy, 50%),
+    rgba(255, 255, 255, 0.24),
+    transparent 62%
+  );
+  transition: opacity 260ms ease;
+  z-index: 2;
+}
+[data-theme="dark"] .tilt-card::after {
+  background: radial-gradient(
+    260px circle at var(--gx, 50%) var(--gy, 50%),
+    rgba(255, 255, 255, 0.11),
+    transparent 62%
+  );
+}
+.tilt-card.is-tilting::after {
+  opacity: 1;
+}
+.tilt-card.is-tilting {
+  transition: transform 90ms linear, box-shadow 220ms ease, border-color 180ms ease;
+}
+
+/* Feature icon micro-bounce on Auth feature hover */
+.auth-feature-item .auth-feature-icon {
+  transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.auth-feature-item:hover .auth-feature-icon {
+  transform: scale(1.16) rotate(-6deg);
+}
+
+/* Subtle option hover glide in Exam Room */
+.option-item {
+  position: relative;
+  overflow: hidden;
+  transition: transform 180ms var(--ease-out), border-color 160ms ease, background 160ms ease, box-shadow 180ms ease;
+}
+.option-item:hover:not(:disabled) {
+  transform: translateX(4px);
+  box-shadow: var(--shadow-xs);
+}
+
+/* Theme switch pop animation on logo hat */
+.brand-mark:hover .santa-hat {
+  animation: hatWiggle 520ms ease;
+}
+@keyframes hatWiggle {
+  0%, 100% { transform: rotate(18deg); }
+  30% { transform: rotate(30deg) translateY(-2px); }
+  65% { transform: rotate(8deg); }
+}
+
+/* Reduced motion safety */
+@media (prefers-reduced-motion: reduce) {
+  .latex-float-item,
+  .cursor-spotlight,
+  .ui-ripple {
+    display: none !important;
+  }
+  .tilt-card,
+  .btn,
+  .option-item {
+    transform: none !important;
+  }
+}

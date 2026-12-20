@@ -1,3 +1,5 @@
+import { syncSnowCanvas } from './components/atmosphere.js';
+import { hydrateLatexFloats, initGlobalInteractions, syncFloatingLatex } from './components/interactions.js';
 import { bindShellEvents, renderShell } from './components/layout.js';
 import { renderPomodoro } from './components/pomodoro.js';
 import * as db from './db.js';
@@ -31,6 +33,8 @@ function renderApp() {
     root.innerHTML = renderAuthView();
     bindAuthEvents();
     renderPomodoro();
+    syncSnowCanvas();
+    syncFloatingLatex();
     return;
   }
 
@@ -77,10 +81,13 @@ function renderApp() {
   bindShellEvents();
   if (typeof bindFn === 'function') bindFn();
   renderPomodoro();
+  syncSnowCanvas();
+  syncFloatingLatex();
 }
 
 async function bootstrap() {
   initTheme();
+  initGlobalInteractions();
   onStateRender(renderApp);
 
   const { mode } = await db.initDatabase();
@@ -121,8 +128,11 @@ async function bootstrap() {
 
   // Re-render only if math placeholders rendered before deferred KaTeX finished loading
   window.addEventListener('load', () => {
-    if (window.katex && document.querySelector('.math-fallback')) {
-      renderApp();
+    if (window.katex) {
+      hydrateLatexFloats();
+      if (document.querySelector('.math-fallback')) {
+        renderApp();
+      }
     }
   });
 

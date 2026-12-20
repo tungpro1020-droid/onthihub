@@ -1,0 +1,467 @@
+/* =====================================================================
+ * ÔnThiHub Seasonal Themes & Ambient Animations
+ * Modes: data-season="noel" | "aurora" | "classic"
+ * Works seamlessly in BOTH data-theme="light" and data-theme="dark"
+ * ===================================================================== */
+
+/* ---- GLOBAL ATMOSPHERE LAYER ---- */
+.atmosphere-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 25;
+  opacity: 0;
+  transition: opacity 400ms var(--ease-out);
+}
+[data-season="noel"] .atmosphere-canvas {
+  opacity: 0.9;
+}
+body.in-exam-room[data-season="noel"] .atmosphere-canvas,
+html[data-season="noel"] body.in-exam-room .atmosphere-canvas {
+  opacity: 0.18;
+}
+
+/* ---- AURORA THEME (VIBRANT MULTICOLOR YEAR-ROUND) ---- */
+[data-season="aurora"] {
+  --primary: #6366F1;
+  --primary-hover: #4F46E5;
+  --accent-violet: #EC4899;
+  --gradient-brand: linear-gradient(135deg, #6366F1 0%, #A855F7 50%, #EC4899 100%);
+  --shadow-primary: 0 10px 26px -6px rgba(168, 85, 247, 0.48);
+  --aurora-1: rgba(99, 102, 241, 0.30);
+  --aurora-2: rgba(6, 182, 212, 0.26);
+  --aurora-3: rgba(236, 72, 153, 0.24);
+  --aurora-4: rgba(245, 158, 11, 0.18);
+}
+[data-season="aurora"][data-theme="dark"] {
+  --bg: #070B1A;
+  --surface: #10172F;
+  --surface-elevated: #151E3C;
+  --surface-glass: rgba(16, 23, 47, 0.72);
+  --border: rgba(148, 163, 184, 0.18);
+  --aurora-1: rgba(99, 102, 241, 0.40);
+  --aurora-2: rgba(6, 182, 212, 0.32);
+  --aurora-3: rgba(236, 72, 153, 0.30);
+  --aurora-4: rgba(168, 85, 247, 0.26);
+}
+[data-season="aurora"][data-theme="light"] {
+  --bg: #F3F5FF;
+  --surface: #FFFFFF;
+  --surface-glass: rgba(255, 255, 255, 0.78);
+  --aurora-1: rgba(99, 102, 241, 0.24);
+  --aurora-2: rgba(6, 182, 212, 0.22);
+  --aurora-3: rgba(236, 72, 153, 0.20);
+  --aurora-4: rgba(245, 158, 11, 0.16);
+}
+
+/* ---- NOEL THEME (COZY CHRISTMAS WARMTH) ---- */
+[data-season="noel"] {
+  --primary: #D9264B;
+  --primary-hover: #BE123C;
+  --primary-soft: rgba(217, 38, 75, 0.12);
+  --primary-border: rgba(217, 38, 75, 0.32);
+  --primary-text: #BE123C;
+  --accent-violet: #F59E0B;
+  --gradient-brand: linear-gradient(135deg, #D9264B 0%, #E11D48 52%, #D97706 100%);
+  --shadow-primary: 0 10px 26px -6px rgba(217, 38, 75, 0.46);
+  --aurora-1: rgba(217, 38, 75, 0.22);
+  --aurora-2: rgba(16, 185, 129, 0.22);
+  --aurora-3: rgba(245, 158, 11, 0.22);
+  --aurora-4: rgba(220, 38, 38, 0.15);
+}
+[data-season="noel"][data-theme="light"] {
+  --bg: #FCF8F3;
+  --bg-subtle: #F4ECE3;
+  --surface: #FFFFFF;
+  --surface-elevated: #FFFDF9;
+  --surface-glass: rgba(255, 252, 247, 0.80);
+  --border: #EADFD3;
+  --border-strong: #D9C8B6;
+  --primary-text: #B4193A;
+}
+[data-season="noel"][data-theme="dark"] {
+  --bg: #081312;
+  --bg-subtle: #0E1F1D;
+  --surface: #112422;
+  --surface-elevated: #17302D;
+  --surface-glass: rgba(14, 31, 29, 0.78);
+  --border: rgba(167, 243, 208, 0.14);
+  --border-strong: rgba(252, 211, 77, 0.28);
+  --primary: #F43F5E;
+  --primary-hover: #FB7185;
+  --primary-soft: rgba(244, 63, 94, 0.18);
+  --primary-border: rgba(251, 113, 133, 0.36);
+  --primary-text: #FDA4AF;
+  --gradient-brand: linear-gradient(135deg, #E11D48 0%, #D9464A 50%, #F59E0B 100%);
+  --aurora-1: rgba(244, 63, 94, 0.34);
+  --aurora-2: rgba(16, 185, 129, 0.34);
+  --aurora-3: rgba(245, 158, 11, 0.28);
+  --aurora-4: rgba(5, 150, 105, 0.24);
+}
+
+/* ---- SUBTLE FESTIVE FAIRY LIGHTS ON TOPBAR (NOEL ONLY) ---- */
+.topbar-lights {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 6px;
+  justify-content: space-around;
+  align-items: center;
+  pointer-events: none;
+  overflow: hidden;
+  padding: 0 12px;
+}
+[data-season="noel"] .topbar-lights {
+  display: flex;
+}
+.fairy-bulb {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  opacity: 0.85;
+  animation: twinkleBulb 2.8s ease-in-out infinite;
+}
+.fairy-bulb.b1 { background: #F43F5E; box-shadow: 0 0 8px rgba(244, 63, 94, 0.9); animation-delay: 0s; }
+.fairy-bulb.b2 { background: #FBBF24; box-shadow: 0 0 8px rgba(251, 191, 36, 0.9); animation-delay: 0.7s; }
+.fairy-bulb.b3 { background: #10B981; box-shadow: 0 0 8px rgba(16, 185, 129, 0.9); animation-delay: 1.4s; }
+.fairy-bulb.b4 { background: #38BDF8; box-shadow: 0 0 8px rgba(56, 189, 248, 0.9); animation-delay: 2.1s; }
+
+@keyframes twinkleBulb {
+  0%, 100% { opacity: 0.45; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.22); }
+}
+
+/* ---- CUTE SANTA HAT ACCENT ON LOGO (NOEL ONLY) ---- */
+.brand-mark {
+  position: relative;
+}
+.santa-hat {
+  display: none;
+  position: absolute;
+  top: -11px;
+  right: -9px;
+  width: 24px;
+  height: 22px;
+  transform: rotate(18deg);
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.25));
+}
+[data-season="noel"] .santa-hat {
+  display: block;
+}
+
+/* ---- SEASONAL THEME PICKER POPOVER ---- */
+.season-picker {
+  position: relative;
+}
+.season-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 700;
+  transition: all var(--transition-fast);
+  box-shadow: var(--shadow-xs);
+}
+.season-trigger:hover {
+  border-color: var(--primary-border);
+  color: var(--text);
+  transform: translateY(-1px);
+}
+.season-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 210px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 6px;
+  display: none;
+  flex-direction: column;
+  gap: 3px;
+  z-index: 80;
+  animation: popIn 160ms var(--ease-out);
+}
+.season-menu.open {
+  display: flex;
+}
+.season-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  text-align: left;
+  transition: background var(--transition-fast);
+}
+.season-option:hover {
+  background: var(--bg-subtle);
+}
+.season-option.active {
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+.season-option-title {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.season-option-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* ---- ENHANCED COLORFUL AUTH PAGE + AURORA MESH + FLOATING SYMBOLS ---- */
+.auth-page {
+  position: relative;
+  overflow: hidden;
+}
+[data-season="noel"] .auth-page,
+[data-season="aurora"] .auth-page {
+  background: var(--bg);
+}
+
+.aurora-bg {
+  display: none;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+[data-season="noel"] .aurora-bg,
+[data-season="aurora"] .aurora-bg {
+  display: block;
+}
+
+.aurora-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(78px);
+  opacity: 0.9;
+  will-change: transform;
+}
+.aurora-orb.o1 {
+  width: 520px;
+  height: 520px;
+  top: -160px;
+  left: -100px;
+  background: var(--aurora-1);
+  animation: auroraDrift1 18s ease-in-out infinite alternate;
+}
+.aurora-orb.o2 {
+  width: 480px;
+  height: 480px;
+  top: 15%;
+  right: -120px;
+  background: var(--aurora-2);
+  animation: auroraDrift2 22s ease-in-out infinite alternate;
+}
+.aurora-orb.o3 {
+  width: 440px;
+  height: 440px;
+  bottom: -140px;
+  left: 28%;
+  background: var(--aurora-3);
+  animation: auroraDrift3 20s ease-in-out infinite alternate;
+}
+.aurora-orb.o4 {
+  width: 360px;
+  height: 360px;
+  bottom: -60px;
+  right: 18%;
+  background: var(--aurora-4);
+  animation: auroraDrift1 26s ease-in-out infinite alternate-reverse;
+}
+
+@keyframes auroraDrift1 {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(70px, 45px) scale(1.12); }
+  100% { transform: translate(25px, 90px) scale(0.95); }
+}
+@keyframes auroraDrift2 {
+  0% { transform: translate(0, 0) scale(1.05); }
+  50% { transform: translate(-80px, 60px) scale(0.92); }
+  100% { transform: translate(-30px, -40px) scale(1.14); }
+}
+@keyframes auroraDrift3 {
+  0% { transform: translate(0, 0) scale(0.96); }
+  50% { transform: translate(65px, -55px) scale(1.15); }
+  100% { transform: translate(-50px, -25px) scale(1); }
+}
+
+/* Floating academic symbols layer on Auth page */
+.floating-symbols {
+  display: none;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+[data-season="noel"] .floating-symbols,
+[data-season="aurora"] .floating-symbols {
+  display: block;
+}
+
+.float-sym {
+  position: absolute;
+  font-family: var(--font-mono);
+  font-weight: 800;
+  user-select: none;
+  opacity: 0.22;
+  animation: floatDrift var(--dur, 14s) ease-in-out infinite;
+  animation-delay: var(--delay, 0s);
+  text-shadow: 0 4px 18px currentColor;
+}
+[data-theme="light"] .float-sym {
+  opacity: 0.28;
+}
+@keyframes floatDrift {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(var(--rot, -6deg)); }
+  50% { transform: translate3d(var(--dx, 14px), var(--dy, -24px), 0) rotate(calc(var(--rot, -6deg) + 12deg)); }
+}
+
+/* Make Auth Hero & Auth Panel transparent to let the vibrant Aurora shine through! */
+[data-season="noel"] .auth-hero,
+[data-season="aurora"] .auth-hero {
+  background: transparent;
+  border-right-color: var(--border);
+  z-index: 2;
+}
+[data-season="noel"] .auth-panel,
+[data-season="aurora"] .auth-panel {
+  z-index: 2;
+}
+[data-season="noel"] .auth-card,
+[data-season="aurora"] .auth-card {
+  position: relative;
+  background: var(--surface-glass);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  overflow: hidden;
+}
+[data-season="noel"] .auth-card::before,
+[data-season="aurora"] .auth-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--gradient-brand);
+}
+
+/* Festive Noel ribbon chip inside Auth hero */
+.festive-banner-chip {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: var(--radius-full);
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.16), rgba(16, 185, 129, 0.16), rgba(245, 158, 11, 0.18));
+  border: 1px solid rgba(245, 158, 11, 0.40);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 12px;
+  width: fit-content;
+}
+[data-season="noel"] .festive-banner-chip {
+  display: inline-flex;
+}
+
+/* Vibrant hover lift on Auth feature cards + staggered fade-in */
+.auth-feature-item {
+  transition: transform var(--transition-base), border-color var(--transition-fast), box-shadow var(--transition-fast);
+  animation: fadeSlideUp 420ms var(--ease-out) both;
+}
+.auth-feature-item:nth-child(1) { animation-delay: 60ms; }
+.auth-feature-item:nth-child(2) { animation-delay: 140ms; }
+.auth-feature-item:nth-child(3) { animation-delay: 220ms; }
+.auth-feature-item:nth-child(4) { animation-delay: 300ms; }
+.auth-feature-item:hover {
+  transform: translateY(-4px);
+  border-color: var(--primary-border);
+  box-shadow: var(--shadow-md);
+}
+
+/* Colorful Auth eyebrow & gradient text pop */
+[data-season="noel"] .gradient-text {
+  background: linear-gradient(135deg, #FB7185 0%, #FBBF24 55%, #34D399 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+[data-season="noel"][data-theme="light"] .gradient-text {
+  background: linear-gradient(135deg, #C81E3A 0%, #D97706 55%, #0F766E 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+[data-season="aurora"] .gradient-text {
+  background: linear-gradient(135deg, #818CF8 0%, #22D3EE 48%, #F472B6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+[data-season="aurora"][data-theme="light"] .gradient-text {
+  background: linear-gradient(135deg, #4F46E5 0%, #0891B2 48%, #DB2777 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Ambient tint on dashboard shell */
+[data-season="noel"] body,
+[data-season="aurora"] body {
+  background-image:
+    radial-gradient(ellipse 680px 420px at 8% 0%, var(--aurora-1), transparent 70%),
+    radial-gradient(ellipse 620px 380px at 96% 12%, var(--aurora-2), transparent 72%),
+    radial-gradient(ellipse 560px 360px at 70% 95%, var(--aurora-3), transparent 72%);
+  background-attachment: fixed;
+}
+
+[data-season="noel"] .hero-banner {
+  background: linear-gradient(135deg, #BE123C 0%, #0F766E 62%, #D97706 100%);
+}
+[data-season="aurora"] .hero-banner {
+  background: linear-gradient(135deg, #4F46E5 0%, #7C3AED 45%, #0891B2 100%);
+}
+
+/* Respect user reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  .aurora-orb,
+  .float-sym,
+  .fairy-bulb,
+  .atmosphere-canvas {
+    animation: none !important;
+  }
+  .atmosphere-canvas {
+    display: none !important;
+  }
+}
+
+.auth-top-actions {
+  position: absolute;
+  top: 18px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 10;
+}
