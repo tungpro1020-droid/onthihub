@@ -89,26 +89,7 @@ export function renderAuthAtmosphere() {
   `;
 }
 
-const APP_LATEX_FLOATS = [
-  { latex: '\\int_a^b f(x)\\,dx', fallback: '∫ f(x)dx', top: '14%', left: '78%', size: '18px', rot: -6 },
-  { latex: '\\pi', fallback: 'π', top: '24%', left: '22%', size: '36px', rot: -10 },
-  { latex: '\\Sigma', fallback: 'Σ', top: '52%', left: '92%', size: '34px', rot: 7 },
-  { latex: 'E=mc^2', fallback: 'E=mc²', top: '78%', left: '84%', size: '16px', rot: -4 },
-  { latex: '\\Delta', fallback: 'Δ', top: '82%', left: '20%', size: '32px', rot: 9 },
-  { latex: '\\infty', fallback: '∞', top: '38%', left: '54%', size: '34px', rot: -8 },
-  { latex: '\\log_2(x)', fallback: 'log₂x', top: '66%', left: '38%', size: '16px', rot: 5 },
-  { latex: '\\lambda=\\frac{v}{f}', fallback: 'λ=v/f', top: '18%', left: '48%', size: '15px', rot: -3 },
-  { latex: 'e^{i\\pi}+1=0', fallback: 'e^(iπ)+1=0', top: '60%', left: '71%', size: '15px', rot: -5 },
-  { latex: '\\sqrt{x}', fallback: '√x', top: '36%', left: '86%', size: '28px', rot: 6 },
-];
-
 export function renderAppAtmosphere() {
-  const isNoel = state.season === 'noel';
-  const isDark = state.theme === 'dark';
-  const palette = isNoel
-    ? (isDark ? ['#FDA4AF', '#6EE7B7', '#FCD34D', '#7DD3FC'] : ['#BE123C', '#0F766E', '#B45309', '#0369A1'])
-    : (isDark ? ['#A5B4FC', '#67E8F9', '#F9A8D4', '#C4B5FD'] : ['#4338CA', '#0E7490', '#BE185D', '#6D28D9']);
-
   return `
     <div class="app-atmosphere" aria-hidden="true">
       <div class="aurora-bg" style="display:block;">
@@ -117,16 +98,6 @@ export function renderAppAtmosphere() {
         <div class="aurora-orb o3"></div>
         <div class="aurora-orb o4"></div>
       </div>
-    </div>
-    <div class="app-ambient-latex" aria-hidden="true">
-      ${APP_LATEX_FLOATS.map((f, i) => `
-        <span
-          class="latex-float-item is-bare ambient-drift ${i >= 6 ? 'hide-sm' : ''}"
-          data-latex="${escapeHtml(f.latex)}"
-          data-fallback="${escapeHtml(f.fallback)}"
-          style="top:${f.top};left:${f.left};font-size:${f.size};--float-color:${palette[i % palette.length]};--base-rot:${f.rot}deg;--bob-x:${(i % 2 ? -1 : 1) * (16 + (i % 3) * 8)}px;--bob-y:${-20 - (i % 4) * 6}px;--bob-dur:${9 + (i % 4) * 2.2}s;--bob-delay:-${(i * 1.1).toFixed(1)}s;"
-        >${escapeHtml(f.fallback)}</span>
-      `).join('')}
     </div>
   `;
 }

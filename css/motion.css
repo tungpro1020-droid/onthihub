@@ -439,36 +439,6 @@ body.in-exam-room .app-atmosphere {
   background: color-mix(in srgb, var(--surface) 90%, transparent);
 }
 
-/* Visible subtle drifting LaTeX watermarks across the entire logged-in viewport (click-through) */
-.app-ambient-latex {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-  z-index: 22;
-}
-[data-season="classic"] .app-ambient-latex {
-  display: none;
-}
-.app-ambient-latex .latex-float-item.ambient-drift {
-  opacity: 0.22;
-  font-weight: 700;
-  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--float-color, var(--primary)) 45%, transparent));
-  animation: ambientLatexDrift var(--bob-dur, 11s) ease-in-out infinite alternate;
-  animation-delay: var(--bob-delay, 0s);
-}
-[data-theme="light"] .app-ambient-latex .latex-float-item.ambient-drift {
-  opacity: 0.16;
-}
-body.in-exam-room .app-ambient-latex .latex-float-item.ambient-drift {
-  opacity: 0.05;
-}
-@keyframes ambientLatexDrift {
-  0% { transform: translate3d(0, 0, 0) rotate(var(--base-rot, 0deg)) scale(0.96); }
-  50% { transform: translate3d(calc(var(--bob-x, 18px) * 0.6), calc(var(--bob-y, -22px) * 0.55), 0) rotate(calc(var(--base-rot, 0deg) + 7deg)) scale(1.04); }
-  100% { transform: translate3d(var(--bob-x, 18px), var(--bob-y, -22px), 0) rotate(calc(var(--base-rot, 0deg) - 5deg)) scale(1); }
-}
-
 /* Animated flowing hero banner gradient */
 .hero-banner {
   background-size: 240% 240% !important;
@@ -567,7 +537,6 @@ body.in-exam-room .app-ambient-latex .latex-float-item.ambient-drift {
 
 /* Motion toggle controlled by user in the theme menu (never hides LaTeX formulas!) */
 [data-motion="off"] .latex-float-item.css-bob,
-[data-motion="off"] .latex-float-item.ambient-drift,
 [data-motion="off"] .hero-banner,
 [data-motion="off"] .hero-banner::before,
 [data-motion="off"] .hero-banner::after,
