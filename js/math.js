@@ -32,17 +32,25 @@ function renderLatex(expr, displayMode) {
   return `<span class="math-fallback">${escapeHtml(clean)}</span>`;
 }
 
+const SAFE_IMG_URL_RE = /^(?:\.\/assets\/[a-zA-Z0-9/_-]+\.(?:png|jpe?g|webp|svg)|https:\/\/[a-zA-Z0-9.-]+\/[a-zA-Z0-9/_.%-]+\.(?:png|jpe?g|webp|svg)(?:\?[^\s"'&<>()]*)?)$/;
+
 function formatPlainSegment(text) {
   // Handle escaped dollar signs \$ -> $
   let safe = escapeHtml(text.replace(/\\\$/g, '\u0000DOLLAR\u0000'));
+  // Safe markdown diagram images ![alt](./assets/...)
+  safe = safe.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (full, alt, url) => {
+    if (!SAFE_IMG_URL_RE.test(url)) return full;
+    return `<figure class="q-diagram"><img src="${url}" alt="${alt}" loading="lazy" decoding="async" /></figure>`;
+  });
   // Inline code `...`
   safe = safe.replace(/`([^`\n]+)`/g, (_, code) => `<code>${code}</code>`);
   // Bold **...**
   safe = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
   // Italic *...*
   safe = safe.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
-  // Line breaks
+  // Line breaks (avoid extra blank gap around diagram blocks)
   safe = safe.replace(/\r?\n/g, '<br>');
+  safe = safe.replace(/(?:<br>)*(<figure class="q-diagram">[\s\S]*?<\/figure>)(?:<br>)*/g, '$1');
   // Restore escaped dollar sign
   safe = safe.replace(/\u0000DOLLAR\u0000/g, '$');
   return safe;
@@ -88,6 +96,7 @@ export function renderRichText(raw) {
 
 export function stripToPlainPreview(raw, maxLen = 110) {
   const s = String(raw ?? '')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, '[Hình] ')
     .replace(/\$\$|\$|\\\(|\\\)|\\\[|\\\]/g, '')
     .replace(/\*\*/g, '')
     .replace(/\s+/g, ' ')

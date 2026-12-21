@@ -855,6 +855,27 @@
   background: var(--danger-soft);
   border-color: var(--danger-border);
 }
+.q-diagram {
+  margin: 12px auto;
+  padding: 12px 14px;
+  max-width: min(100%, 560px);
+  width: fit-content;
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  box-shadow: var(--shadow-xs);
+}
+.q-diagram img {
+  display: block;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  max-height: 310px;
+  object-fit: contain;
+}
 .explanation-title {
   display: flex;
   align-items: center;
