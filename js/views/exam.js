@@ -702,7 +702,21 @@ async function submitExam(skipConfirm = false) {
   const unanswered = s.questions.length - answeredCount;
 
   if (!skipConfirm) {
-    const ok = await confirmDialog({
+    const totalQ = s.questions.length;
+    const isLowCompletion = !s.instantFeedback && totalQ > 0 && answeredCount * 2 < totalQ;
+    const ok = await confirmDialog(isLowCompletion ? {
+      title: 'Cảnh báo nộp bài sớm',
+      danger: true,
+      confirmText: 'Vẫn nộp bài',
+      bodyHtml: `
+        <div class="card-soft mb-3" style="background:var(--danger-soft);border:1.5px solid var(--danger-border);color:var(--danger-text);font-size:13.5px;line-height:1.6;">
+          <strong>Bạn mới làm ${answeredCount}/${totalQ} câu (dưới 50% đề)!</strong><br/>
+          • Đáp án &amp; lời giải của <strong>${unanswered} câu bỏ trống sẽ bị ẩn</strong> để chống xem trước đề.<br/>
+          • Lượt nộp này vẫn được tính là <strong>lần đầu làm đề</strong>, nên nếu làm lại sau sẽ <strong>không tính BXH, Elo hay Số bài đã làm</strong>.
+        </div>
+        <p style="margin:0;color:var(--text-secondary);font-size:13.5px;">Bạn có chắc chắn muốn nộp bài ngay bây giờ không?</p>
+      `,
+    } : {
       title: 'Nộp bài & chấm điểm',
       message: unanswered > 0
         ? `Bạn còn ${unanswered} câu chưa trả lời. (Câu bỏ trống sẽ không nhận XP.) Bạn vẫn muốn nộp bài ngay chứ?`
@@ -740,6 +754,7 @@ async function submitExam(skipConfirm = false) {
       isRanked: Boolean(res.is_ranked),
       isInstant: Boolean(res.is_instant),
       anyRecentReveal: Boolean(res.any_recent_reveal),
+      answersHiddenCount: Number(res.answers_hidden_count || 0),
       challengeRecorded: Boolean(res.challenge_recorded),
       challengeAlreadyScored: Boolean(res.challenge_already_scored),
       xpInfo: res.xp_info || { totalXp: 0, baseXp: 0, comboXp: 0, completionBonus: 0, perfectBonus: 0, reviewBonus: 0, maxCombo: 0, capped: false },
@@ -976,21 +991,30 @@ function renderExamResults(s) {
       </div>
     </div>
 
+    ${s.result.answersHiddenCount > 0 ? `
+      <div class="card-soft mb-3" style="background:var(--danger-soft);border:1px solid var(--danger-border);color:var(--danger-text);font-size:13.5px;line-height:1.55;">
+        <strong>Đã ẩn đáp án &amp; lời giải của ${s.result.answersHiddenCount} câu bỏ trống</strong> vì bài nộp chưa đạt 50% số câu. Hãy làm lại nghiêm túc tối thiểu 50% đề để mở đầy đủ lời giải nhé!
+      </div>
+    ` : ''}
+
     <div class="flex-col gap-3">
       ${filteredList.map((q) => {
         const idx = s.questions.findIndex((x) => x.id === q.id);
         const userAns = s.answers[q.id];
         const rev = getResultReview(s, q) || {};
         const ok = Boolean(rev.is_correct);
+        const isHidden = Boolean(rev.answers_hidden);
         const isPartialTf4 = q.type === 'tf4' && !ok && Number(rev.correct_subs || 0) > 0;
         const topic = getTopicById(q.topic_id);
-        const badgeCls = ok ? 'badge-success' : isPartialTf4 ? 'badge-warning' : 'badge-danger';
+        const badgeCls = ok ? 'badge-success' : isHidden ? 'badge-neutral' : isPartialTf4 ? 'badge-warning' : 'badge-danger';
         const badgeText = ok
           ? `Câu ${idx + 1}: Đúng`
-          : isPartialTf4
-            ? `Câu ${idx + 1}: Đúng ${rev.correct_subs}/4 ý (+${Number(rev.earned_points || 0).toFixed(2).replace(/\.?0+$/, '')}đ)`
-            : `Câu ${idx + 1}: Sai`;
-        const borderColor = ok ? 'var(--success)' : isPartialTf4 ? 'var(--warning)' : 'var(--danger)';
+          : isHidden
+            ? `Câu ${idx + 1}: Bỏ trống (đã ẩn đáp án)`
+            : isPartialTf4
+              ? `Câu ${idx + 1}: Đúng ${rev.correct_subs}/4 ý (+${Number(rev.earned_points || 0).toFixed(2).replace(/\.?0+$/, '')}đ)`
+              : `Câu ${idx + 1}: Sai`;
+        const borderColor = ok ? 'var(--success)' : isHidden ? 'var(--border-strong)' : isPartialTf4 ? 'var(--warning)' : 'var(--danger)';
         return `
           <div class="card" style="border-left:4px solid ${borderColor};">
             <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
@@ -1005,12 +1029,12 @@ function renderExamResults(s) {
                 <div class="text-xs fw-700 text-muted mb-1">Lựa chọn của bạn</div>
                 <div class="rich-text fw-600">${renderRichText(formatAnswerForSession(s, q, userAns))}</div>
               </div>
-              <div class="compare-box right-ans">
+              <div class="compare-box ${isHidden ? '' : 'right-ans'}">
                 <div class="text-xs fw-700 text-muted mb-1">Đáp án đúng</div>
-                <div class="rich-text fw-600">${renderRichText(formatAnswerForSession(s, q, rev.correct_answer))}</div>
+                <div class="rich-text fw-600 ${isHidden ? 'text-muted' : ''}">${isHidden ? 'Đã ẩn (nộp dưới 50% số câu)' : renderRichText(formatAnswerForSession(s, q, rev.correct_answer))}</div>
               </div>
             </div>
-            ${rev.explanation ? `
+            ${!isHidden && rev.explanation ? `
               <div class="card-soft">
                 <div class="text-xs fw-700 text-primary mb-1">Lời giải chi tiết</div>
                 <div class="rich-text text-sm">${renderRichText(rev.explanation)}</div>

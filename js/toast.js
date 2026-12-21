@@ -65,7 +65,7 @@ export function openModal({ title, bodyHtml, footerHtml = '', wide = false, onMo
   return close;
 }
 
-export function confirmDialog({ title = 'Xác nhận', message, confirmText = 'Đồng ý', danger = false }) {
+export function confirmDialog({ title = 'Xác nhận', message = '', bodyHtml = '', confirmText = 'Đồng ý', danger = false }) {
   return new Promise((resolve) => {
     let settled = false;
     const finish = (val, close) => {
@@ -76,7 +76,7 @@ export function confirmDialog({ title = 'Xác nhận', message, confirmText = '�
     };
     const close = openModal({
       title,
-      bodyHtml: `<p style="margin:0;color:var(--text-secondary);line-height:1.6;">${escapeHtml(message)}</p>`,
+      bodyHtml: bodyHtml || `<p style="margin:0;color:var(--text-secondary);line-height:1.6;">${escapeHtml(message)}</p>`,
       footerHtml: `
         <button class="btn btn-secondary" data-cancel>Hủy</button>
         <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-confirm>${escapeHtml(confirmText)}</button>

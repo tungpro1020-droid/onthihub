@@ -81,18 +81,19 @@ async function openAttemptReplayModal(attempt) {
             const ans = attempt.answers?.[q.id];
             const rev = reviews[q.id] || {};
             const ok = Boolean(rev.is_correct);
+            const isHidden = Boolean(rev.answers_hidden);
             const isPartialTf4 = q.type === 'tf4' && !ok && Number(rev.correct_subs || 0) > 0;
             return `
-              <div class="card-soft" style="border-left:4px solid ${ok ? 'var(--success)' : isPartialTf4 ? 'var(--warning)' : 'var(--danger)'};">
+              <div class="card-soft" style="border-left:4px solid ${ok ? 'var(--success)' : isHidden ? 'var(--border-strong)' : isPartialTf4 ? 'var(--warning)' : 'var(--danger)'};">
                 <div class="flex items-center gap-2 mb-1">
-                  <span class="badge ${ok ? 'badge-success' : isPartialTf4 ? 'badge-warning' : 'badge-danger'}">
-                    Câu ${idx + 1}: ${ok ? 'Đúng' : isPartialTf4 ? `Đúng ${rev.correct_subs}/4 ý` : 'Sai'}
+                  <span class="badge ${ok ? 'badge-success' : isHidden ? 'badge-neutral' : isPartialTf4 ? 'badge-warning' : 'badge-danger'}">
+                    Câu ${idx + 1}: ${ok ? 'Đúng' : isHidden ? 'Bỏ trống (đã ẩn đáp án)' : isPartialTf4 ? `Đúng ${rev.correct_subs}/4 ý` : 'Sai'}
                   </span>
                 </div>
                 <div class="rich-text fw-600 text-sm mb-2">${renderRichText(q.content)}</div>
                 <div class="text-xs mb-1"><strong>Bạn chọn:</strong> <span class="${ok ? 'text-success' : 'text-danger'} rich-text">${renderRichText(formatAnswerText(q, ans))}</span></div>
-                <div class="text-xs mb-2"><strong>Đáp án đúng:</strong> <span class="text-success rich-text">${renderRichText(formatAnswerText(q, rev.correct_answer))}</span></div>
-                ${rev.explanation ? `<div class="text-xs text-secondary rich-text" style="border-top:1px solid var(--border);padding-top:6px;"><strong>Lời giải:</strong> ${renderRichText(rev.explanation)}</div>` : ''}
+                <div class="text-xs mb-2"><strong>Đáp án đúng:</strong> ${isHidden ? `<span class="text-muted">Đã ẩn (bài nộp dưới 50% số câu)</span>` : `<span class="text-success rich-text">${renderRichText(formatAnswerText(q, rev.correct_answer))}</span>`}</div>
+                ${!isHidden && rev.explanation ? `<div class="text-xs text-secondary rich-text" style="border-top:1px solid var(--border);padding-top:6px;"><strong>Lời giải:</strong> ${renderRichText(rev.explanation)}</div>` : ''}
               </div>
             `;
           }).join('')}
