@@ -19,7 +19,7 @@ import {
 } from '../gamification.js';
 import { icon } from '../icons.js';
 import { escapeHtml } from '../math.js';
-import { getQuestionById, getSubjectById, refreshData, state, triggerRender } from '../store.js';
+import { getQuestionById, getSubjectById, navigate, refreshData, state, triggerRender } from '../store.js';
 import { confirmDialog, openModal, showToast } from '../toast.js';
 import { formatDuration, getInitials, shuffle, validateNickname } from '../utils.js';
 import { startExamSession } from './exam.js';
@@ -32,14 +32,44 @@ let gradeFilter = 'all';
 let cachedRows = null;
 let cachedChallenges = null;
 let loadingLb = false;
+let loadingChallenges = false;
 let loadError = '';
+let challengesError = '';
 let lastFetchKey = '';
 
 function getFetchKey() {
   return `${scope}|${subjectFilter}|${gradeFilter}|${state.user?.id}|${state.user?.xp_total}|${state.user?.elo_rating}|${state.user?.show_on_leaderboard}|${state.user?.use_nickname}|${state.user?.nickname}`;
 }
 
-async function openUserRatingModal(userId) {
+export function getCachedChallenges() {
+  return cachedChallenges;
+}
+
+export function isChallengesLoading() {
+  return loadingChallenges;
+}
+
+export function getChallengesError() {
+  return challengesError;
+}
+
+export async function ensureChallengesLoaded(force = false) {
+  if (!force && cachedChallenges !== null) return;
+  if (loadingChallenges) return;
+  loadingChallenges = true;
+  challengesError = '';
+  try {
+    cachedChallenges = await db.getChallengesWithEntries();
+  } catch (err) {
+    challengesError = err.message || 'Không tải được danh sách phòng thách đấu.';
+    cachedChallenges = [];
+  } finally {
+    loadingChallenges = false;
+    if (state.route === 'ranked' || state.route === 'leaderboard') triggerRender();
+  }
+}
+
+export async function openUserRatingModal(userId) {
   openModal({
     title: 'Hồ sơ Elo Rating',
     wide: true,
@@ -116,6 +146,7 @@ export function invalidateLeaderboardCache() {
   cachedRows = null;
   cachedChallenges = null;
   lastFetchKey = '';
+  challengesError = '';
 }
 
 async function ensureLeaderboardLoaded() {
@@ -231,7 +262,7 @@ function openPrivacyModal() {
   });
 }
 
-function openCreateChallengeModal() {
+export function openCreateChallengeModal() {
   const publishedExams = state.exams.filter((e) => e.is_published !== false);
   openModal({
     title: 'Tạo phòng thách đấu bạn bè',
@@ -447,7 +478,7 @@ export function renderLeaderboardView() {
         <button class="btn btn-secondary btn-sm" id="lb-privacy-btn">${icon('user', 15)} ${user?.use_nickname ? `Biệt danh: ${escapeHtml(user.nickname)}` : 'Tên & Quyền riêng tư'}</button>
         <div class="tabs">
           <button class="tab-btn ${lbTab === 'ranking' ? 'active' : ''}" data-lb-tab="ranking">${icon('award', 15)} Xếp hạng</button>
-          <button class="tab-btn ${lbTab === 'challenges' ? 'active' : ''}" data-lb-tab="challenges">${icon('sparkles', 15)} Thách đấu (${challenges.length})</button>
+          <button class="tab-btn ${lbTab === 'challenges' ? 'active' : ''}" data-lb-tab="challenges">${icon('swords', 15)} Trận đấu (${challenges.length})</button>
         </div>
       </div>
     </div>
@@ -605,55 +636,59 @@ export function renderLeaderboardView() {
         </div>
       `}
     ` : `
-      <div class="card mb-4">
+      <div class="card mb-4 ranked-bridge-bar">
         <div class="flex items-center justify-between flex-wrap gap-3">
-          <div class="flex items-center gap-2 flex-wrap" style="flex:1;min-width:260px;">
-            <input class="input mono" id="join-ch-code-input" placeholder="Nhập mã phòng (vd: TOAN-PRO1)" style="max-width:250px;text-transform:uppercase;" />
-            <button class="btn btn-secondary" id="join-ch-code-btn">${icon('play', 15)} Vào thách đấu</button>
+          <div class="flex items-center gap-3" style="min-width:220px;">
+            <span class="kpi-icon" style="width:40px;height:40px;background:rgba(245,158,11,0.16);color:#F59E0B;">${icon('swords', 20)}</span>
+            <div>
+              <div class="fw-700 text-sm">Các trận đấu đang diễn ra & đã mở</div>
+              <div class="text-xs text-muted">Muốn tạo phòng mới, nhập mã phòng hoặc leo Elo? Hãy vào sảnh Ranked riêng.</div>
+            </div>
           </div>
-          <button class="btn btn-primary" id="create-ch-btn">${icon('plus', 16)} Tạo phòng thách đấu mới</button>
+          <button class="btn btn-primary btn-sm" id="lb-goto-ranked-btn">${icon('swords', 15)} Mở sảnh Ranked ${icon('arrowRight', 14)}</button>
         </div>
       </div>
 
       ${challenges.length === 0 ? `
         <div class="card empty-state">
-          <div class="empty-icon">${icon('sparkles', 26)}</div>
-          <p class="empty-title">Chưa có phòng thách đấu nào đang mở</p>
-          <p class="empty-desc">Tạo phòng đầu tiên và gửi mã cho bạn bè cùng đua điểm + tốc độ!</p>
+          <div class="empty-icon">${icon('swords', 26)}</div>
+          <p class="empty-title">Chưa có trận đấu nào đang diễn ra</p>
+          <p class="empty-desc">Hiện chưa có phòng thách đấu nào được mở. Hãy qua sảnh Ranked để mở trận đầu tiên!</p>
+          <button class="btn btn-primary btn-sm mt-2" id="lb-goto-ranked-empty-btn">${icon('swords', 15)} Đến sảnh Ranked</button>
         </div>
       ` : `
         <div class="grid grid-2">
           ${challenges.map((ch) => {
             const sub = getSubjectById(ch.subject_id);
             const entries = ch.entries || [];
-            const myEntry = entries.find((e) => e.user_id === user?.id);
-            const hasOtherEntries = entries.some((e) => e.user_id !== user?.id);
-            const canDel = user?.role === 'admin' || (ch.creator_id === user?.id && !hasOtherEntries);
+            const isOngoing = entries.length > 0;
             return `
               <div class="card flex-col gap-3">
                 <div class="flex items-start justify-between gap-2">
                   <div>
                     <div class="flex items-center gap-2 flex-wrap mb-1">
-                      <span class="badge badge-primary mono" style="font-size:12px;">${escapeHtml(ch.code)}</span>
+                      <span class="ranked-status-pill ${isOngoing ? 'ongoing' : 'open'}">
+                        <span class="ranked-status-dot"></span>
+                        ${isOngoing ? `Đang diễn ra (${entries.length} bạn)` : 'Mới mở • Chờ người đấu'}
+                      </span>
+                      <span class="badge badge-primary mono" style="font-size:11.5px;">${escapeHtml(ch.code)}</span>
                       ${sub ? `<span class="badge badge-neutral">${escapeHtml(sub.name)}</span>` : ''}
-                      <span class="text-xs text-muted">${ch.question_ids.length} câu • ${ch.duration_minutes} phút</span>
                     </div>
                     <h3 class="exam-card-title">${escapeHtml(ch.title)}</h3>
-                    <div class="text-xs text-muted">Tạo bởi: <strong>${escapeHtml(ch.creator_label || 'Học sinh')}</strong></div>
+                    <div class="text-xs text-muted mt-1">
+                      ${ch.question_ids.length} câu • ${ch.duration_minutes} phút • Tạo bởi <strong>${escapeHtml(ch.creator_label || 'Học sinh')}</strong>
+                    </div>
                   </div>
-                  <div class="flex gap-1">
-                    <button class="btn-icon" data-copy-ch="${escapeHtml(ch.code)}" title="Sao chép mã phòng">${icon('copy', 16)}</button>
-                    ${canDel ? `<button class="btn-icon" data-del-ch="${escapeHtml(ch.id)}" title="Xóa phòng">${icon('trash', 16)}</button>` : ''}
-                  </div>
+                  <button class="btn-icon" data-copy-ch="${escapeHtml(ch.code)}" title="Sao chép mã phòng">${icon('copy', 16)}</button>
                 </div>
 
                 <div class="card-soft" style="padding:10px 12px;">
-                  <div class="text-xs fw-700 text-muted mb-2">BẢNG XẾP HẠNG PHÒNG ĐẤU (${entries.length} bạn)</div>
-                  ${entries.length === 0 ? `<div class="text-xs text-muted">Chưa có ai nộp bài — hãy là người mở màn!</div>` : entries.slice(0, 5).map((e, i) => `
+                  <div class="text-xs fw-700 text-muted mb-2">KẾT QUẢ PHÒNG ĐẤU (${entries.length} bạn đã nộp)</div>
+                  ${entries.length === 0 ? `<div class="text-xs text-muted">Chưa có ai nộp bài trong phòng này.</div>` : entries.slice(0, 5).map((e, i) => `
                     <div class="flex items-center justify-between gap-2 text-sm" style="padding:5px 0;${i > 0 ? 'border-top:1px solid var(--border);' : ''}">
                       <div class="flex items-center gap-2">
                         <span class="fw-700" style="width:22px;">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`}</span>
-                        <span class="fw-600">${renderCfHandle(e.display_name, e.elo_rating || 1200, e.rated_attempts_count ?? 0)}${e.user_id === user?.id ? ' <span class="badge badge-primary" style="font-size:9.5px;padding:0 5px;">Bạn</span>' : ''}</span>
+                        <button type="button" class="cf-handle-btn fw-600" data-open-cf-profile="${escapeHtml(e.user_id)}">${renderCfHandle(e.display_name, e.elo_rating || 1200, e.rated_attempts_count ?? 0)}</button>${e.user_id === user?.id ? ' <span class="badge badge-primary" style="font-size:9.5px;padding:0 5px;">Bạn</span>' : ''}
                       </div>
                       <div class="flex items-center gap-2">
                         <span class="text-xs text-muted mono">${formatDuration(e.duration_seconds)}</span>
@@ -663,8 +698,8 @@ export function renderLeaderboardView() {
                   `).join('')}
                 </div>
 
-                <button class="btn btn-primary w-full" data-start-ch="${escapeHtml(ch.id)}">
-                  ${icon('play', 15)} ${myEntry ? `Luyện lại (Điểm chính thức: ${Number(myEntry.score).toFixed(1)})` : 'Nhận thách đấu ngay'}
+                <button class="btn btn-soft btn-sm w-full" data-lb-open-ranked>
+                  ${icon('swords', 14)} Tới sảnh Ranked để thách đấu
                 </button>
               </div>
             `;
@@ -675,7 +710,7 @@ export function renderLeaderboardView() {
   `;
 }
 
-function launchChallengeById(chId) {
+export function launchChallengeById(chId) {
   const ch = (cachedChallenges || []).find((c) => c.id === chId);
   if (!ch) return showToast('Không tìm thấy phòng thách đấu.', 'error');
   const qs = (ch.question_ids || []).map((id) => getQuestionById(id)).filter(Boolean);
@@ -756,19 +791,11 @@ export function bindLeaderboardEvents() {
     }
   });
 
-  // Challenge arena actions
-  document.getElementById('create-ch-btn')?.addEventListener('click', openCreateChallengeModal);
-
-  document.getElementById('join-ch-code-btn')?.addEventListener('click', () => {
-    const raw = (document.getElementById('join-ch-code-input')?.value || '').trim().toUpperCase();
-    if (!raw) return showToast('Vui lòng nhập mã phòng thách đấu.', 'warning');
-    const found = (cachedChallenges || []).find((c) => c.code.toUpperCase() === raw);
-    if (!found) return showToast(`Không tìm thấy phòng có mã "${raw}".`, 'error');
-    launchChallengeById(found.id);
-  });
-
-  document.querySelectorAll('[data-start-ch]').forEach((btn) => {
-    btn.addEventListener('click', () => launchChallengeById(btn.dataset.startCh));
+  // Challenge bridge actions (rooms-only tab in Leaderboard)
+  document.getElementById('lb-goto-ranked-btn')?.addEventListener('click', () => navigate('ranked'));
+  document.getElementById('lb-goto-ranked-empty-btn')?.addEventListener('click', () => navigate('ranked'));
+  document.querySelectorAll('[data-lb-open-ranked]').forEach((btn) => {
+    btn.addEventListener('click', () => navigate('ranked'));
   });
 
   document.querySelectorAll('[data-copy-ch]').forEach((btn) => {
@@ -780,22 +807,6 @@ export function bindLeaderboardEvents() {
       } catch {
         showToast(`Mã phòng: ${code}`, 'info');
       }
-    });
-  });
-
-  document.querySelectorAll('[data-del-ch]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const ok = await confirmDialog({
-        title: 'Xóa phòng thách đấu',
-        message: 'Xóa phòng này cùng bảng điểm thách đấu bên trong?',
-        confirmText: 'Xóa phòng',
-        danger: true,
-      });
-      if (!ok) return;
-      await db.deleteChallenge(btn.dataset.delCh);
-      invalidateLeaderboardCache();
-      showToast('Đã xóa phòng thách đấu.', 'info');
-      triggerRender();
     });
   });
 }

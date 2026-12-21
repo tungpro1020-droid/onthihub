@@ -78,6 +78,9 @@ export function renderPracticeView() {
         sub?.name,
         e.grade_level,
         e.year ? String(e.year) : '',
+        e.province,
+        e.school,
+        e.school_short,
         term.label,
         term.fullLabel,
         e.keywords || [],
@@ -153,10 +156,17 @@ export function renderPracticeView() {
             return `
               <div class="card card-hover exam-card">
                 <div class="exam-card-top">
-                  <span class="exam-subject-chip" style="background:${escapeHtml(sub?.color || '#4F46E5')}1A;color:${escapeHtml(sub?.color || '#4F46E5')};">
-                    ${icon(sub?.icon || 'book', 13)}
-                    ${escapeHtml(sub?.name || 'Đa môn')}
-                  </span>
+                  <div class="flex items-center gap-1 flex-wrap">
+                    <span class="exam-subject-chip" style="background:${escapeHtml(sub?.color || '#4F46E5')}1A;color:${escapeHtml(sub?.color || '#4F46E5')};">
+                      ${icon(sub?.icon || 'book', 13)}
+                      ${escapeHtml(sub?.name || 'Đa môn')}
+                    </span>
+                    ${(exam.school_short || exam.school) ? `
+                      <span class="school-tag" title="${escapeHtml([exam.school, exam.province].filter(Boolean).join(' • '))}">
+                        ${icon('landmark', 11)} ${escapeHtml(exam.school_short || exam.school)}
+                      </span>
+                    ` : ''}
+                  </div>
                   <span class="badge ${diff.cls}">${diff.label}</span>
                 </div>
 
@@ -283,7 +293,7 @@ export function renderPracticeView() {
           <div class="flex items-center gap-4 flex-wrap text-sm">
             <label class="flex items-center gap-2" style="cursor:pointer;">
               <input type="checkbox" id="topic-shuffle-chk" ${topicShuffle ? 'checked' : ''} />
-              <span>Trộn thứ tự câu hỏi</span>
+              <span>Trộn thứ tự câu hỏi & đáp án (giữ 3 phần)</span>
             </label>
             <label class="flex items-center gap-2" style="cursor:pointer;">
               <input type="checkbox" id="topic-timed-chk" ${topicTimed ? 'checked' : ''} />
@@ -484,6 +494,8 @@ export function bindPracticeEvents() {
       questions: chosen,
       durationSeconds: topicTimed ? Math.round(chosen.length * 90) : 0,
       instantFeedback: topicInstantFeedback,
+      shuffleQuestions: topicShuffle,
+      shuffleOptions: topicShuffle,
     });
   });
 }

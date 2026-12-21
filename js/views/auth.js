@@ -131,15 +131,21 @@ export function renderAuthView() {
                 <label class="field-label" for="auth-name">Họ và tên</label>
                 <input id="auth-name" class="input" type="text" placeholder="Ví dụ: Nguyễn Minh Anh" required autocomplete="name" />
               </div>
-              <div class="field">
-                <label class="field-label" for="auth-grade">Khối lớp / Mục tiêu</label>
-                <select id="auth-grade" class="select">
-                  <option value="Lớp 12">Lớp 12 — Ôn thi THPT</option>
-                  <option value="Lớp 11">Lớp 11</option>
-                  <option value="Lớp 10">Lớp 10</option>
-                  <option value="Lớp 9">Lớp 9 — Thi vào 10</option>
-                  <option value="Đại học / Chứng chỉ">Đại học / Chứng chỉ</option>
-                </select>
+              <div class="grid grid-2" style="gap:10px;">
+                <div class="field">
+                  <label class="field-label" for="auth-grade">Lớp / Khối</label>
+                  <select id="auth-grade" class="select">
+                    <option value="Lớp 12">Lớp 12 — THPT</option>
+                    <option value="Lớp 11">Lớp 11</option>
+                    <option value="Lớp 10">Lớp 10</option>
+                    <option value="Lớp 9">Lớp 9 — Vào 10</option>
+                    <option value="Đại học / Chứng chỉ">Đại học / CC</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="auth-school">Trường học</label>
+                  <input id="auth-school" class="input" type="text" maxlength="120" placeholder="VD: THPT Chuyên LQD" autocomplete="organization" />
+                </div>
               </div>
             ` : ''}
 
@@ -247,6 +253,7 @@ export function bindAuthEvents() {
     const password = document.getElementById('auth-password')?.value || '';
     const fullName = document.getElementById('auth-name')?.value || '';
     const gradeLevel = document.getElementById('auth-grade')?.value || 'Lớp 12';
+    const school = document.getElementById('auth-school')?.value || '';
 
     busy = true;
     errorMsg = '';
@@ -260,7 +267,7 @@ export function bindAuthEvents() {
         showToast(`Chào mừng ${state.user.full_name} quay lại!`, 'success');
         navigate('dashboard');
       } else if (authTab === 'register') {
-        const res = await db.signUp({ email, password, fullName, gradeLevel });
+        const res = await db.signUp({ email, password, fullName, gradeLevel, school });
         if (res.needsEmailConfirm) {
           infoMsg = 'Đăng ký thành công! Vui lòng kiểm tra hộp thư email để xác nhận tài khoản trước khi đăng nhập.';
           authTab = 'login';

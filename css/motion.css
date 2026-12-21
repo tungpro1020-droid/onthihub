@@ -535,6 +535,27 @@ body.in-exam-room .app-atmosphere {
   50% { transform: translateY(-5px); }
 }
 
+/* Eye-catching Ranked nav glow (desktop) */
+.nav-link-ranked {
+  animation: rankedNavGlow 2.4s ease-in-out infinite;
+}
+@keyframes rankedNavGlow {
+  0%, 100% {
+    box-shadow: 0 0 12px -3px rgba(245, 158, 11, 0.45), 0 0 22px -10px rgba(244, 63, 94, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 20px -1px rgba(245, 158, 11, 0.72), 0 0 32px -6px rgba(244, 63, 94, 0.58);
+  }
+}
+.ranked-live-badge .ranked-status-dot,
+.ranked-status-pill.ongoing .ranked-status-dot {
+  animation: rankedDotPulse 1.6s ease-in-out infinite;
+}
+@keyframes rankedDotPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(1.25); }
+}
+
 /* Motion toggle controlled by user in the theme menu (never hides LaTeX formulas!) */
 [data-motion="off"] .latex-float-item.css-bob,
 [data-motion="off"] .hero-banner,
@@ -547,6 +568,8 @@ body.in-exam-room .app-atmosphere {
 [data-motion="off"] .pomodoro-pill.running,
 [data-motion="off"] .btn-primary,
 [data-motion="off"] .podium-crown,
+[data-motion="off"] .nav-link-ranked,
+[data-motion="off"] .ranked-status-dot,
 [data-motion="off"] .q-exit-left,
 [data-motion="off"] .q-exit-right,
 [data-motion="off"] .q-enter-from-right,
@@ -623,6 +646,7 @@ body.in-exam-room .app-atmosphere {
   .brand-mark,
   .streak-pill,
   .btn-primary:not(:disabled),
+  .nav-link-ranked,
   .cf-aura-cm,
   .cf-aura-master,
   .cf-aura-im,

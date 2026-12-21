@@ -228,9 +228,10 @@ export async function signIn({ email, password }) {
   return sanitizeUser(user);
 }
 
-export async function signUp({ email, password, fullName, gradeLevel = 'Lớp 12' }) {
+export async function signUp({ email, password, fullName, gradeLevel = 'Lớp 12', school = '' }) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const cleanName = String(fullName || '').trim();
+  const cleanSchool = String(school || '').trim().slice(0, 120);
   if (!cleanName) throw new Error('Vui lòng nhập họ và tên.');
   if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Email không hợp lệ.');
   if (String(password || '').length < 6) throw new Error('Mật khẩu phải có ít nhất 6 ký tự.');
@@ -239,7 +240,7 @@ export async function signUp({ email, password, fullName, gradeLevel = 'Lớp 12
     const { data, error } = await supabaseClient.auth.signUp({
       email: cleanEmail,
       password,
-      options: { data: { full_name: cleanName, grade_level: gradeLevel } },
+      options: { data: { full_name: cleanName, grade_level: gradeLevel, school: cleanSchool } },
     });
     if (error) throw new Error(error.message);
     if (data?.user && !data.session) {
@@ -260,6 +261,7 @@ export async function signUp({ email, password, fullName, gradeLevel = 'Lớp 12
     full_name: cleanName,
     role: 'student',
     grade_level: gradeLevel,
+    school: cleanSchool,
     target_exam: 'Ôn thi hiệu quả',
     daily_goal: 20,
     streak_count: 0,
@@ -332,6 +334,7 @@ export async function updateProfile(userId, patch) {
   const allowed = {};
   if (patch.full_name !== undefined) allowed.full_name = String(patch.full_name).trim();
   if (patch.grade_level !== undefined) allowed.grade_level = String(patch.grade_level).trim();
+  if (patch.school !== undefined) allowed.school = String(patch.school || '').trim().slice(0, 120);
   if (patch.daily_goal !== undefined) allowed.daily_goal = Math.min(200, Math.max(5, Number(patch.daily_goal) || 20));
   if (patch.target_exam !== undefined) allowed.target_exam = String(patch.target_exam).trim();
   if (patch.nickname !== undefined) allowed.nickname = String(patch.nickname || '').trim().slice(0, 32);
@@ -1596,6 +1599,9 @@ export async function saveExam(exam) {
     grade_level: String(exam.grade_level || 'Lớp 12').trim(),
     exam_term: ['GHK1', 'CK1', 'GHK2', 'CK2', 'OTHER'].includes(exam.exam_term) ? exam.exam_term : null,
     year: exam.year ? Number(exam.year) : new Date().getFullYear(),
+    province: String(exam.province || '').trim().slice(0, 80),
+    school: String(exam.school || '').trim().slice(0, 120),
+    school_short: String(exam.school_short || '').trim().slice(0, 32),
     keywords: normalizeKeywordsList(exam.keywords),
     is_published: exam.is_published !== false,
   };

@@ -220,9 +220,13 @@ export function renderProgressView() {
               <input class="input" name="grade_level" value="${escapeHtml(user?.grade_level || '')}" placeholder="Để trống nếu không cần" />
             </div>
             <div class="field">
-              <label class="field-label">Mục tiêu câu / ngày</label>
-              <input class="input" type="number" min="5" max="200" name="daily_goal" value="${Number(user?.daily_goal || 20)}" />
+              <label class="field-label">Trường học</label>
+              <input class="input" name="school" maxlength="120" value="${escapeHtml(user?.school || '')}" placeholder="VD: THPT Chuyên LQD" />
             </div>
+          </div>
+          <div class="field">
+            <label class="field-label">Mục tiêu câu / ngày</label>
+            <input class="input" type="number" min="5" max="200" name="daily_goal" value="${Number(user?.daily_goal || 20)}" />
           </div>
           <button class="btn btn-primary w-full" type="submit">${icon('save', 15)} Lưu cài đặt</button>
         </form>
@@ -319,6 +323,7 @@ export function bindProgressEvents() {
         nickname: nickVal,
         use_nickname: Boolean(form.use_nickname?.checked),
         grade_level: form.grade_level.value,
+        school: form.school?.value || '',
         daily_goal: Number(form.daily_goal.value) || 20,
       });
       const { invalidateLeaderboardCache } = await import('./leaderboard.js');

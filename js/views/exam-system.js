@@ -16,6 +16,9 @@ const GRADE_ORDER = ['Lớp 12', 'Lớp 11', 'Lớp 10', 'Lớp 9'];
 let gradeFilter = 'all';
 let termFilter = 'all';
 let subjectFilter = 'all';
+let provinceFilter = 'all';
+let schoolFilter = 'all';
+let difficultyFilter = 'all';
 let searchText = '';
 
 function formatMultiline(raw) {
@@ -54,12 +57,42 @@ export function renderExamSystemView() {
   const allExams = state.exams.filter((e) => e.is_published !== false || state.user?.role === 'admin');
   const grades = getAllGrades(allExams);
 
+  const provinceOptions = Array.from(new Set(allExams.map((e) => String(e.province || '').trim()).filter(Boolean)))
+    .sort((a, b) => a.localeCompare(b, 'vi'));
+
+  if (provinceFilter !== 'all' && !provinceOptions.includes(provinceFilter)) {
+    provinceFilter = 'all';
+  }
+
+  const schoolPool = provinceFilter === 'all'
+    ? allExams
+    : allExams.filter((e) => String(e.province || '').trim() === provinceFilter);
+  const schoolOptions = Array.from(new Set(schoolPool.map((e) => String(e.school_short || e.school || '').trim()).filter(Boolean)))
+    .sort((a, b) => a.localeCompare(b, 'vi'));
+
+  if (schoolFilter !== 'all' && !schoolOptions.includes(schoolFilter)) {
+    schoolFilter = 'all';
+  }
+
+  const hasActiveFilters = gradeFilter !== 'all'
+    || termFilter !== 'all'
+    || subjectFilter !== 'all'
+    || provinceFilter !== 'all'
+    || schoolFilter !== 'all'
+    || difficultyFilter !== 'all'
+    || searchText.trim() !== '';
+
   const filtered = allExams.filter((exam) => {
     const g = (exam.grade_level || 'Khác').trim();
     const t = exam.exam_term || 'OTHER';
+    const prov = String(exam.province || '').trim();
+    const sch = String(exam.school_short || exam.school || '').trim();
     if (gradeFilter !== 'all' && g !== gradeFilter) return false;
     if (termFilter !== 'all' && t !== termFilter) return false;
     if (subjectFilter !== 'all' && exam.subject_id !== subjectFilter) return false;
+    if (provinceFilter !== 'all' && prov !== provinceFilter) return false;
+    if (schoolFilter !== 'all' && sch !== schoolFilter) return false;
+    if (difficultyFilter !== 'all' && (exam.difficulty || 'medium') !== difficultyFilter) return false;
     if (searchText.trim()) {
       const sub = getSubjectById(exam.subject_id);
       const term = examTermInfo(t);
@@ -69,6 +102,9 @@ export function renderExamSystemView() {
         sub?.name,
         g,
         exam.year ? String(exam.year) : '',
+        exam.province,
+        exam.school,
+        exam.school_short,
         term.label,
         term.fullLabel,
         exam.keywords || [],
@@ -132,17 +168,49 @@ export function renderExamSystemView() {
             </div>
           </div>
 
-          <div class="flex items-center gap-2 flex-wrap">
-            <select class="select" id="es-subject-select" style="width:auto;min-width:165px;">
+          <div class="search-box" style="min-width:250px;flex:1 1 260px;max-width:340px;">
+            <span class="search-icon">${icon('search', 15)}</span>
+            <input class="input" id="es-search-input" value="${escapeHtml(searchText)}" placeholder="Tìm tên đề, trường, tỉnh, từ khóa..." />
+            ${searchText ? `<button type="button" class="search-clear-btn" id="es-search-clear" title="Xóa tìm kiếm" aria-label="Xóa tìm kiếm">&times;</button>` : ''}
+          </div>
+        </div>
+
+        <div class="es-filter-selects">
+          <div class="field" style="gap:4px;">
+            <label class="text-xs fw-700 text-muted" for="es-subject-select" style="text-transform:uppercase;letter-spacing:0.05em;">Môn học</label>
+            <select class="select" id="es-subject-select">
               <option value="all" ${subjectFilter === 'all' ? 'selected' : ''}>Tất cả 9 môn</option>
               ${state.subjects.map((s) => `<option value="${escapeHtml(s.id)}" ${subjectFilter === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
             </select>
-            <div class="search-box" style="min-width:250px;">
-              <span class="search-icon">${icon('search', 15)}</span>
-              <input class="input" id="es-search-input" value="${escapeHtml(searchText)}" placeholder="Tìm tên đề, trường, từ khóa..." />
-              ${searchText ? `<button type="button" class="search-clear-btn" id="es-search-clear" title="Xóa tìm kiếm" aria-label="Xóa tìm kiếm">&times;</button>` : ''}
-            </div>
           </div>
+          <div class="field" style="gap:4px;">
+            <label class="text-xs fw-700 text-muted" for="es-province-select" style="text-transform:uppercase;letter-spacing:0.05em;">Tỉnh / Thành phố</label>
+            <select class="select" id="es-province-select">
+              <option value="all" ${provinceFilter === 'all' ? 'selected' : ''}>Tất cả tỉnh / TP</option>
+              ${provinceOptions.map((p) => `<option value="${escapeHtml(p)}" ${provinceFilter === p ? 'selected' : ''}>${escapeHtml(p)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field" style="gap:4px;">
+            <label class="text-xs fw-700 text-muted" for="es-school-select" style="text-transform:uppercase;letter-spacing:0.05em;">Trường học</label>
+            <select class="select" id="es-school-select">
+              <option value="all" ${schoolFilter === 'all' ? 'selected' : ''}>Tất cả trường</option>
+              ${schoolOptions.map((sc) => `<option value="${escapeHtml(sc)}" ${schoolFilter === sc ? 'selected' : ''}>${escapeHtml(sc)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field" style="gap:4px;">
+            <label class="text-xs fw-700 text-muted" for="es-difficulty-select" style="text-transform:uppercase;letter-spacing:0.05em;">Độ khó</label>
+            <select class="select" id="es-difficulty-select">
+              <option value="all" ${difficultyFilter === 'all' ? 'selected' : ''}>Tất cả độ khó</option>
+              <option value="easy" ${difficultyFilter === 'easy' ? 'selected' : ''}>Dễ</option>
+              <option value="medium" ${difficultyFilter === 'medium' ? 'selected' : ''}>Trung bình</option>
+              <option value="hard" ${difficultyFilter === 'hard' ? 'selected' : ''}>Khó</option>
+            </select>
+          </div>
+          ${hasActiveFilters ? `
+            <button type="button" class="btn btn-secondary btn-sm" id="es-reset-bar-btn" style="align-self:end;height:40px;">
+              ${icon('x', 14)} Xóa lọc
+            </button>
+          ` : ''}
         </div>
       </div>
     </div>
@@ -156,7 +224,7 @@ export function renderExamSystemView() {
             ? 'Hãy đăng đề mới qua Trang Admin (hoặc gửi file đề cho trợ lý với skill them-de-onthihub) và chọn Khối lớp + Kỳ thi + Từ khóa tìm kiếm.'
             : 'Thử đổi từ khóa, khối lớp, kỳ thi hoặc môn học để tìm đề khác nhé.'}
         </p>
-        ${(gradeFilter !== 'all' || termFilter !== 'all' || subjectFilter !== 'all' || searchText) ? `
+        ${hasActiveFilters ? `
           <button class="btn btn-secondary btn-sm mt-2" id="es-reset-filters-btn">Xóa bộ lọc</button>
         ` : ''}
       </div>
@@ -190,11 +258,18 @@ export function renderExamSystemView() {
                     return `
                       <div class="card card-hover exam-card">
                         <div class="exam-card-top">
-                          <span class="exam-subject-chip" style="background:${escapeHtml(sub?.color || '#4F46E5')}1A;color:${escapeHtml(sub?.color || '#4F46E5')};">
-                            ${icon(sub?.icon || 'book', 13)}
-                            ${escapeHtml(sub?.name || 'Đa môn')}
-                          </span>
-                          <div class="flex items-center gap-1">
+                          <div class="flex items-center gap-1 flex-wrap">
+                            <span class="exam-subject-chip" style="background:${escapeHtml(sub?.color || '#4F46E5')}1A;color:${escapeHtml(sub?.color || '#4F46E5')};">
+                              ${icon(sub?.icon || 'book', 13)}
+                              ${escapeHtml(sub?.name || 'Đa môn')}
+                            </span>
+                            ${(exam.school_short || exam.school) ? `
+                              <span class="school-tag" title="${escapeHtml([exam.school, exam.province].filter(Boolean).join(' • '))}">
+                                ${icon('landmark', 11)} ${escapeHtml(exam.school_short || exam.school)}
+                              </span>
+                            ` : ''}
+                          </div>
+                          <div class="flex items-center gap-1 flex-wrap">
                             <span class="badge ${diff.cls}">${diff.label}</span>
                             ${exam.is_published === false ? `<span class="badge badge-warning">Nháp</span>` : ''}
                           </div>
@@ -257,6 +332,22 @@ export function bindExamSystemEvents() {
     triggerRender();
   });
 
+  document.getElementById('es-province-select')?.addEventListener('change', (e) => {
+    provinceFilter = e.target.value;
+    schoolFilter = 'all';
+    triggerRender();
+  });
+
+  document.getElementById('es-school-select')?.addEventListener('change', (e) => {
+    schoolFilter = e.target.value;
+    triggerRender();
+  });
+
+  document.getElementById('es-difficulty-select')?.addEventListener('change', (e) => {
+    difficultyFilter = e.target.value;
+    triggerRender();
+  });
+
   document.getElementById('es-search-input')?.addEventListener('input', (e) => {
     searchText = e.target.value;
     const pos = e.target.selectionStart;
@@ -282,13 +373,18 @@ export function bindExamSystemEvents() {
     });
   });
 
-  document.getElementById('es-reset-filters-btn')?.addEventListener('click', () => {
+  const resetAllFilters = () => {
     gradeFilter = 'all';
     termFilter = 'all';
     subjectFilter = 'all';
+    provinceFilter = 'all';
+    schoolFilter = 'all';
+    difficultyFilter = 'all';
     searchText = '';
     triggerRender();
-  });
+  };
+  document.getElementById('es-reset-filters-btn')?.addEventListener('click', resetAllFilters);
+  document.getElementById('es-reset-bar-btn')?.addEventListener('click', resetAllFilters);
 
   const launchExam = (examId, instantFeedback) => {
     const exam = state.exams.find((e) => e.id === examId);

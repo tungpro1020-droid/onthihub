@@ -21,6 +21,7 @@ import { bindFlashcardsEvents, cleanupFlashcards, renderFlashcardsView } from '.
 import { bindLeaderboardEvents, renderLeaderboardView } from './views/leaderboard.js';
 import { bindPracticeEvents, renderPracticeView } from './views/practice.js';
 import { bindProgressEvents, renderProgressView } from './views/progress.js';
+import { bindRankedEvents, renderRankedView } from './views/ranked.js';
 import { bindWrongBankEvents, renderWrongBankView } from './views/wrong-bank.js';
 
 let lastRenderedRoute = '';
@@ -74,6 +75,10 @@ function renderApp() {
     case 'flashcards':
       viewHtml = renderFlashcardsView();
       bindFn = bindFlashcardsEvents;
+      break;
+    case 'ranked':
+      viewHtml = renderRankedView();
+      bindFn = bindRankedEvents;
       break;
     case 'leaderboard':
       viewHtml = renderLeaderboardView();

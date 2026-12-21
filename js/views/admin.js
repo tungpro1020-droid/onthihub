@@ -79,6 +79,20 @@ function openExamModal(existing = null) {
             <input class="input" type="number" name="year" value="${existing?.year || new Date().getFullYear()}" />
           </div>
         </div>
+        <div class="grid grid-3" style="gap:10px;">
+          <div class="field">
+            <label class="field-label">Tỉnh / Thành phố</label>
+            <input class="input" name="province" maxlength="80" value="${escapeHtml(existing?.province || '')}" placeholder="VD: TP. Hồ Chí Minh" />
+          </div>
+          <div class="field">
+            <label class="field-label">Tên trường</label>
+            <input class="input" name="school" maxlength="120" value="${escapeHtml(existing?.school || '')}" placeholder="VD: THPT Chuyên Lê Quý Đôn" />
+          </div>
+          <div class="field">
+            <label class="field-label">Tag trường (ngắn)</label>
+            <input class="input" name="school_short" maxlength="32" value="${escapeHtml(existing?.school_short || '')}" placeholder="VD: LQD - VT" />
+          </div>
+        </div>
         <div class="field">
           <label class="field-label">Mô tả</label>
           <textarea class="textarea" name="description" style="min-height:76px;" placeholder="Ghi chú phạm vi kiến thức, cấu trúc đề...">${escapeHtml(existing?.description || '')}</textarea>
@@ -112,6 +126,9 @@ function openExamModal(existing = null) {
             grade_level: form.grade_level.value,
             exam_term: form.exam_term.value || null,
             year: Number(form.year.value) || new Date().getFullYear(),
+            province: form.province?.value || '',
+            school: form.school?.value || '',
+            school_short: form.school_short?.value || '',
             description: form.description.value,
             keywords: normalizeKeywordsList(form.keywords.value),
             is_published: form.is_published.checked,
@@ -618,6 +635,7 @@ export function renderAdminView() {
                       <div class="text-xs text-muted flex items-center gap-1 flex-wrap mt-1">
                         <span>${escapeHtml(e.grade_level || '')}</span>
                         ${e.exam_term ? `<span class="badge ${examTermInfo(e.exam_term).cls}" style="font-size:10px;padding:1px 6px;">${examTermInfo(e.exam_term).label}</span>` : ''}
+                        ${(e.school_short || e.school) ? `<span class="school-tag" style="padding:1px 7px;font-size:10px;">${escapeHtml(e.school_short || e.school)}</span>` : ''}
                         <span>• ${e.year || ''}</span>
                         ${Array.isArray(e.keywords) && e.keywords.length ? `<span class="badge badge-neutral" style="font-size:10px;padding:1px 6px;">${e.keywords.length} từ khóa</span>` : ''}
                       </div>

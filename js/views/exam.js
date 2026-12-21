@@ -21,15 +21,95 @@ import {
   isQuestionAnswered,
   questionTypeLabel,
   difficultyLabel,
+  shuffle,
 } from '../utils.js';
 
 const AFK_THRESHOLD_MS = 60000;
+const NO_SHUFFLE_OPT_RE = /(?:^|[^\p{L}\p{N}])(tất cả|cả hai|cả ba|cả bốn|cả\s+[abcd]|không có đáp án|không đáp án nào|đáp án trên|phương án trên|câu trên|ý trên|mệnh đề trên|các ý trên|[abcd]\s*(?:,|và|&)\s*[abcd]\s*(?:đều|đúng|sai|chính xác))(?=[^\p{L}\p{N}]|$)/iu;
+const SHORT_COMBO_OPT_RE = /^(?:cả\s*)?[abcd]\s*(?:,|và|&)\s*[abcd]\s*\.?$/iu;
+const SECTION_META = {
+  mcq: { code: 'Phần I', label: 'Trắc nghiệm A/B/C/D' },
+  tf: { code: 'Phần II', label: 'Đúng / Sai' },
+  short: { code: 'Phần III', label: 'Trả lời ngắn' },
+};
+
+function getQuestionSectionKey(q) {
+  if (q?.type === 'mcq') return 'mcq';
+  if (q?.type === 'tf' || q?.type === 'tf4') return 'tf';
+  return 'short';
+}
+
+function shouldShuffleMcqOptions(q) {
+  if (q?.type !== 'mcq' || !Array.isArray(q.options) || q.options.length !== 4) return false;
+  return q.options.every((opt) => {
+    const txt = String(opt ?? '').trim();
+    if (!txt) return false;
+    return !NO_SHUFFLE_OPT_RE.test(txt) && !SHORT_COMBO_OPT_RE.test(txt);
+  });
+}
+
+function prepareGroupedQuestions(questions, shuffleQuestions = true, shuffleOptions = true) {
+  const mcq = [];
+  const tf = [];
+  const short = [];
+  for (const q of questions || []) {
+    const sec = getQuestionSectionKey(q);
+    if (sec === 'mcq') mcq.push(q);
+    else if (sec === 'tf') tf.push(q);
+    else short.push(q);
+  }
+  const ordered = [
+    ...(shuffleQuestions ? shuffle(mcq) : mcq),
+    ...(shuffleQuestions ? shuffle(tf) : tf),
+    ...(shuffleQuestions ? shuffle(short) : short),
+  ];
+  const optionMaps = {};
+  let shuffledAnyOptions = false;
+  for (const q of ordered) {
+    if (q?.type === 'mcq' && Array.isArray(q.options) && q.options.length > 0) {
+      const base = q.options.map((_, i) => i);
+      if (shuffleOptions && shouldShuffleMcqOptions(q)) {
+        const perm = shuffle(base);
+        optionMaps[q.id] = perm;
+        if (perm.some((v, i) => v !== i)) shuffledAnyOptions = true;
+      } else {
+        optionMaps[q.id] = base;
+      }
+    }
+  }
+  const partCount = [mcq.length > 0, tf.length > 0, short.length > 0].filter(Boolean).length;
+  return { ordered, optionMaps, partCount, shuffledAnyOptions };
+}
+
+function getMcqOptionOrder(s, q) {
+  const len = Array.isArray(q?.options) ? q.options.length : 0;
+  const mapped = s?.optionMaps?.[q?.id];
+  if (Array.isArray(mapped) && mapped.length === len) return mapped;
+  return Array.from({ length: len }, (_, i) => i);
+}
+
+function formatAnswerForSession(s, q, rawAnswer) {
+  if (q?.type === 'mcq' && rawAnswer !== undefined && rawAnswer !== null && String(rawAnswer).trim() !== '') {
+    const origIdx = Number(rawAnswer);
+    const order = getMcqOptionOrder(s, q);
+    const dispIdx = order.indexOf(origIdx);
+    const letter = ['A', 'B', 'C', 'D'][dispIdx >= 0 ? dispIdx : origIdx];
+    const opt = Array.isArray(q.options) ? q.options[origIdx] : '';
+    return letter ? `${letter}. ${opt ?? ''}` : String(rawAnswer);
+  }
+  return formatAnswerText(q, rawAnswer);
+}
+
 let examTimerId = null;
 let reviewFilter = 'all'; // 'all' | 'wrong' | 'correct'
 let showHint = false;
 let keyHandlerBound = null;
 let activityHandlerBound = null;
 let visibilityHandlerBound = null;
+let swipeStageEl = null;
+let touchStartHandlerBound = null;
+let touchEndHandlerBound = null;
+let touchCancelHandlerBound = null;
 let lastActivityAt = Date.now();
 let isAfkNow = false;
 let isStartingSession = false;
@@ -113,9 +193,22 @@ function bindActivityListeners() {
   document.addEventListener('visibilitychange', visibilityHandlerBound);
 }
 
+function unbindSwipeListeners() {
+  if (swipeStageEl) {
+    if (touchStartHandlerBound) swipeStageEl.removeEventListener('touchstart', touchStartHandlerBound);
+    if (touchEndHandlerBound) swipeStageEl.removeEventListener('touchend', touchEndHandlerBound);
+    if (touchCancelHandlerBound) swipeStageEl.removeEventListener('touchcancel', touchCancelHandlerBound);
+  }
+  swipeStageEl = null;
+  touchStartHandlerBound = null;
+  touchEndHandlerBound = null;
+  touchCancelHandlerBound = null;
+}
+
 export function cleanupExamRoom() {
   stopExamTimer();
   unbindActivityListeners();
+  unbindSwipeListeners();
   clearSlideTimers();
   if (keyHandlerBound) {
     document.removeEventListener('keydown', keyHandlerBound);
@@ -143,6 +236,8 @@ export async function startExamSession({
   questions,
   durationSeconds = 0,
   instantFeedback = false,
+  shuffleQuestions = true,
+  shuffleOptions = true,
 }) {
   if (isStartingSession) return;
   if (!Array.isArray(questions) || !questions.length) {
@@ -155,6 +250,12 @@ export async function startExamSession({
   showHint = false;
   reviewFilter = 'all';
 
+  const { ordered: groupedQuestions, optionMaps } = prepareGroupedQuestions(
+    questions,
+    shuffleQuestions,
+    shuffleOptions,
+  );
+
   try {
     const serverSess = await db.startExamSessionServer({
       mode,
@@ -162,7 +263,7 @@ export async function startExamSession({
       subject_id,
       challenge_id,
       title,
-      question_ids: questions.map((q) => q.id),
+      question_ids: groupedQuestions.map((q) => q.id),
       durationSeconds,
       instantFeedback,
     });
@@ -179,7 +280,11 @@ export async function startExamSession({
       challenge_id,
       challenge_code,
       title: challenge_id ? `[Thách đấu ${challenge_code || ''}] ${String(title || '').replace(/^\[Thách đấu [^\]]+\]\s*/, '')}` : title,
-      questions,
+      questions: groupedQuestions,
+      optionMaps,
+      shuffled: Boolean(shuffleQuestions || shuffleOptions),
+      shuffleQuestions: Boolean(shuffleQuestions),
+      shuffleOptions: Boolean(shuffleOptions),
       answers: {},
       revealed: {},
       revealedData: {},
@@ -295,11 +400,14 @@ function renderQuestionCardInner(s) {
   const isCorrect = isRevealed && Boolean(rev.is_correct);
   const flagged = s.flags.includes(q.id);
   const bookmarked = isBookmarked(q.id);
+  const secInfo = SECTION_META[getQuestionSectionKey(q)];
+  const mcqOrder = q.type === 'mcq' ? getMcqOptionOrder(s, q) : [];
 
   return `
         <div class="question-top">
           <div class="flex items-center gap-2 flex-wrap">
             <span class="question-num">Câu ${s.currentIndex + 1} / ${s.questions.length}</span>
+            <span class="badge badge-info" title="${secInfo.label}">${secInfo.code}</span>
             ${sub ? `<span class="badge badge-neutral">${escapeHtml(sub.name)}</span>` : ''}
             ${topic ? `<span class="badge badge-primary">${escapeHtml(topic.name)}</span>` : ''}
             <span class="badge ${diff.cls}">${diff.label}</span>
@@ -315,15 +423,16 @@ function renderQuestionCardInner(s) {
           </div>
         </div>
 
-        <div class="text-xs text-muted mb-2 fw-600">${questionTypeLabel(q.type)}</div>
+        <div class="text-xs text-muted mb-2 fw-600">${secInfo.code}: ${questionTypeLabel(q.type)}</div>
         <div class="question-body rich-text">${renderRichText(q.content)}</div>
 
         ${q.type === 'mcq' ? `
           <div class="options-list">
-            ${(q.options || []).map((opt, idx) => {
-              const letter = 'ABCD'[idx];
-              const isSelected = String(userAns) === String(idx);
-              const isRightOpt = isRevealed && String(rev.correct_answer) === String(idx);
+            ${mcqOrder.map((origIdx, dispIdx) => {
+              const opt = q.options[origIdx];
+              const letter = 'ABCD'[dispIdx] || String(dispIdx + 1);
+              const isSelected = String(userAns) === String(origIdx);
+              const isRightOpt = isRevealed && String(rev.correct_answer) === String(origIdx);
               let cls = '';
               if (isRevealed) {
                 if (isRightOpt) cls = 'correct';
@@ -332,7 +441,7 @@ function renderQuestionCardInner(s) {
                 cls = 'selected';
               }
               return `
-                <button class="option-item ${cls}" data-pick-opt="${idx}" ${isRevealed ? 'disabled' : ''}>
+                <button class="option-item ${cls}" data-pick-opt="${origIdx}" ${isRevealed ? 'disabled' : ''}>
                   <span class="option-letter">${letter}</span>
                   <div class="rich-text" style="flex:1;padding-top:3px;">${renderRichText(opt)}</div>
                   ${isRevealed && isRightOpt ? `<span class="text-success" style="margin-top:4px;">${icon('checkCircle', 19)}</span>` : ''}
@@ -423,7 +532,7 @@ function renderQuestionCardInner(s) {
           <div class="explanation-box ${isCorrect ? 'is-correct' : 'is-wrong'}">
             <div class="explanation-title ${isCorrect ? 'text-success' : 'text-danger'}">
               ${isCorrect ? `${icon('checkCircle', 17)} Trả lời chính xác!` : `${icon('wrong', 17)} Chưa chính xác — Đáp án đúng là:`}
-              ${!isCorrect ? `<span class="rich-text" style="color:var(--text);">${renderRichText(formatAnswerText(q, rev.correct_answer))}</span>` : ''}
+              ${!isCorrect ? `<span class="rich-text" style="color:var(--text);">${renderRichText(formatAnswerForSession(s, q, rev.correct_answer))}</span>` : ''}
             </div>
             <div class="rich-text text-sm" style="color:var(--text);">
               <strong>Lời giải chi tiết:</strong><br/>
@@ -439,6 +548,7 @@ function renderQuestionCardInner(s) {
           <div class="text-xs text-muted hide-mobile">
             Phím tắt: <span class="kbd">←</span> <span class="kbd">→</span> chuyển câu • <span class="kbd">A–D</span> chọn đáp án • <span class="kbd">F</span> gắn cờ
           </div>
+          <div class="swipe-hint-mobile">Vuốt ← → đổi câu</div>
           ${s.currentIndex < s.questions.length - 1 ? `
             <button class="btn btn-primary" id="next-q-btn">Câu tiếp ${icon('arrowRight', 16)}</button>
           ` : `
@@ -707,6 +817,7 @@ export function renderExamView() {
           <div class="fw-700" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:440px;">${escapeHtml(s.title)}</div>
           <div class="flex items-center gap-2 text-xs text-muted flex-wrap">
             <span id="exam-progress-text">Đã trả lời ${answeredCount}/${s.questions.length} câu (${progressPct}%)</span>
+            ${s.shuffled ? `<span class="badge badge-neutral" style="padding:1px 7px;font-size:10.5px;">${icon('shuffle', 11)} Đã trộn 3 phần</span>` : ''}
             ${s.instantFeedback ? `<span class="badge badge-info" style="padding:1px 7px;font-size:10.5px;">Xem giải ngay (không tính BXH)</span>` : ''}
             <span id="exam-combo-slot">${liveCombo >= 2 ? `<span class="combo-pill">🔥 Combo x${liveCombo}</span>` : ''}</span>
           </div>
@@ -892,11 +1003,11 @@ function renderExamResults(s) {
             <div class="answer-compare mb-3">
               <div class="compare-box ${ok ? 'right-ans' : 'user-wrong'}">
                 <div class="text-xs fw-700 text-muted mb-1">Lựa chọn của bạn</div>
-                <div class="rich-text fw-600">${renderRichText(formatAnswerText(q, userAns))}</div>
+                <div class="rich-text fw-600">${renderRichText(formatAnswerForSession(s, q, userAns))}</div>
               </div>
               <div class="compare-box right-ans">
                 <div class="text-xs fw-700 text-muted mb-1">Đáp án đúng</div>
-                <div class="rich-text fw-600">${renderRichText(formatAnswerText(q, rev.correct_answer))}</div>
+                <div class="rich-text fw-600">${renderRichText(formatAnswerForSession(s, q, rev.correct_answer))}</div>
               </div>
             </div>
             ${rev.explanation ? `
@@ -1064,6 +1175,8 @@ export function bindExamEvents() {
         questions: wrongQs,
         durationSeconds: 0,
         instantFeedback: false,
+        shuffleQuestions: true,
+        shuffleOptions: true,
       });
     });
     document.getElementById('retry-all-btn')?.addEventListener('click', () => {
@@ -1077,6 +1190,8 @@ export function bindExamEvents() {
         questions: s.questions,
         durationSeconds: s.durationSeconds,
         instantFeedback: s.instantFeedback,
+        shuffleQuestions: s.shuffleQuestions !== false,
+        shuffleOptions: s.shuffleOptions !== false,
       });
     });
     document.getElementById('goto-wrong-bank-btn')?.addEventListener('click', () => {
@@ -1085,9 +1200,10 @@ export function bindExamEvents() {
       navigate('wrong');
     });
     document.getElementById('goto-leaderboard-btn')?.addEventListener('click', () => {
+      const target = s.challenge_id ? 'ranked' : 'leaderboard';
       state.activeExam = null;
       persistActiveExam();
-      navigate('leaderboard');
+      navigate(target);
     });
     document.getElementById('back-practice-btn')?.addEventListener('click', () => {
       state.activeExam = null;
@@ -1100,6 +1216,49 @@ export function bindExamEvents() {
   // Active exam mode
   startExamClock();
   bindQuestionCardEvents(s);
+
+  // Touch swipe navigation on mobile & tablet
+  unbindSwipeListeners();
+  const stageEl = document.getElementById('question-stage');
+  if (stageEl) {
+    let sx = 0;
+    let sy = 0;
+    let st = 0;
+    let ignoreSwipe = false;
+
+    touchStartHandlerBound = (e) => {
+      if (e.touches.length !== 1) {
+        ignoreSwipe = true;
+        return;
+      }
+      const target = e.target;
+      ignoreSwipe = Boolean(target?.closest?.('input, textarea, select, .katex-display, .q-diagram, .table-wrap, button.palette-btn'));
+      if (ignoreSwipe) return;
+      sx = e.touches[0].clientX;
+      sy = e.touches[0].clientY;
+      st = Date.now();
+    };
+    touchEndHandlerBound = (e) => {
+      if (ignoreSwipe || !e.changedTouches?.length) return;
+      const cur = state.activeExam;
+      if (state.route !== 'exam' || !cur || cur.submitted || isSliding) return;
+      const dt = Date.now() - st;
+      const dx = e.changedTouches[0].clientX - sx;
+      const dy = e.changedTouches[0].clientY - sy;
+      if (dt < 650 && Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.45) {
+        if (dx < 0) goIndex(cur, cur.currentIndex + 1);
+        else goIndex(cur, cur.currentIndex - 1);
+      }
+    };
+    touchCancelHandlerBound = () => {
+      ignoreSwipe = true;
+    };
+
+    stageEl.addEventListener('touchstart', touchStartHandlerBound, { passive: true });
+    stageEl.addEventListener('touchend', touchEndHandlerBound, { passive: true });
+    stageEl.addEventListener('touchcancel', touchCancelHandlerBound, { passive: true });
+    swipeStageEl = stageEl;
+  }
 
   document.getElementById('exit-exam-btn')?.addEventListener('click', async () => {
     const ok = await confirmDialog({
@@ -1140,19 +1299,21 @@ export function bindExamEvents() {
       updateFlagButtonInPlace(cur, curQ);
       updateProgressAndPaletteInPlace(cur);
     } else if (curQ.type === 'mcq' && !(cur.instantFeedback && cur.revealed[curQ.id])) {
-      const map = { a: '0', b: '1', c: '2', d: '3', '1': '0', '2': '1', '3': '2', '4': '3' };
-      const pick = map[e.key.toLowerCase()];
-      if (pick !== undefined && curQ.options?.[Number(pick)] !== undefined) {
-        cur.answers[curQ.id] = pick;
+      const map = { a: 0, b: 1, c: 2, d: 3, '1': 0, '2': 1, '3': 2, '4': 3 };
+      const dispIdx = map[e.key.toLowerCase()];
+      const card = document.getElementById('exam-question-card');
+      const dispBtns = card ? Array.from(card.querySelectorAll('[data-pick-opt]')) : [];
+      const matchedBtn = dispIdx !== undefined ? dispBtns[dispIdx] : null;
+      if (matchedBtn) {
+        const origPick = matchedBtn.dataset.pickOpt;
+        cur.answers[curQ.id] = origPick;
         persistActiveExam();
-        const card = document.getElementById('exam-question-card');
-        const matchedBtn = card?.querySelector(`[data-pick-opt="${pick}"]`);
         if (cur.instantFeedback) {
-          if (matchedBtn) playChoicePop(matchedBtn);
+          playChoicePop(matchedBtn);
           await revealPracticeQuestion(cur, curQ);
         } else {
-          card?.querySelectorAll('[data-pick-opt]').forEach((b) => b.classList.toggle('selected', b === matchedBtn));
-          if (matchedBtn) playChoicePop(matchedBtn);
+          dispBtns.forEach((b) => b.classList.toggle('selected', b === matchedBtn));
+          playChoicePop(matchedBtn);
           updateProgressAndPaletteInPlace(cur);
         }
       }
