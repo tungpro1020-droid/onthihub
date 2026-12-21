@@ -562,3 +562,116 @@ body.in-exam-room .app-atmosphere {
 [data-motion="off"] .option-item {
   transform: none !important;
 }
+
+/* =====================================================================
+ * MOBILE & IPAD PERFORMANCE OVERRIDES (Desktop/Laptop > 1024px untouched)
+ * - iPad / Tablet (768–1024px): Gói 2 (balanced translucent cards, lighter aurora, no heavy shadow pulses)
+ * - Phone (< 768px): Gói 3 (ultra-smooth static aurora tint, no card blur, no continuous background loops; keeps crisp slide & button-pop!)
+ * ===================================================================== */
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+  /* Stop permanent VRAM layer bloat on Safari iOS/iPadOS */
+  .btn,
+  .season-trigger,
+  .lb-cat-pill,
+  .tab-btn,
+  .pomodoro-pill,
+  .tilt-card,
+  .cursor-spotlight,
+  .aurora-orb {
+    will-change: auto !important;
+  }
+
+  /* Replace expensive backdrop-filter blur across every card with crisp translucent tint */
+  [data-season="noel"][data-theme="dark"] .card,
+  [data-season="noel"][data-theme="dark"] .sidebar {
+    background: rgba(13, 30, 28, 0.86);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  [data-season="noel"][data-theme="light"] .card,
+  [data-season="noel"][data-theme="light"] .sidebar {
+    background: rgba(255, 252, 247, 0.88);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  [data-season="aurora"][data-theme="dark"] .card,
+  [data-season="aurora"][data-theme="dark"] .sidebar {
+    background: rgba(14, 21, 44, 0.86);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  [data-season="aurora"][data-theme="light"] .card,
+  [data-season="aurora"][data-theme="light"] .sidebar {
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  [data-season="noel"] .quick-action-tile,
+  [data-season="aurora"] .quick-action-tile,
+  [data-season="noel"] .user-card,
+  [data-season="aurora"] .user-card {
+    background: var(--bg);
+  }
+
+  /* Lighter aurora blur on tablet */
+  .app-atmosphere .aurora-orb {
+    filter: blur(44px);
+    opacity: 0.72;
+  }
+
+  /* Disable costly continuous box-shadow / drop-shadow repaints on tablet & phone */
+  .brand-mark,
+  .streak-pill,
+  .btn-primary:not(:disabled),
+  .cf-aura-cm,
+  .cf-aura-master,
+  .cf-aura-im,
+  .cf-aura-gm,
+  .cf-aura-igm,
+  .cf-aura-lgm {
+    animation: none !important;
+  }
+
+  /* Avoid sticky hover sheen/transform on touchscreens */
+  .option-item:hover:not(:disabled) {
+    transform: none;
+  }
+  .btn::after,
+  .season-trigger::after,
+  .lb-cat-pill::after,
+  .btn-primary::before,
+  .hero-btn-white::before,
+  .lb-cat-pill.active::before,
+  .tilt-card::after {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Gói 3 ultra-smooth phone mode: keep soft static Aurora colors, stop continuous background repaints */
+  .app-atmosphere {
+    opacity: 0.58;
+  }
+  .app-atmosphere .aurora-orb,
+  .hero-banner,
+  .hero-banner::before,
+  .hero-banner::after,
+  .progress-fill::after,
+  .status-dot.live::after,
+  .pomodoro-pill.running,
+  .podium-crown {
+    animation: none !important;
+  }
+  .app-atmosphere .aurora-orb {
+    filter: blur(34px);
+  }
+  /* Also remove card backdrop blur in dark/light mode completely on phones */
+  .latex-float-item {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .cursor-spotlight,
+  .ui-ripple {
+    display: none !important;
+  }
+}

@@ -68,6 +68,7 @@ export function initGlobalInteractions() {
 
   // 1. Track mouse globally for snow breeze, LaTeX repulsion, spotlight, magnets, and tilt
   document.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
     if (pointer.active) {
       pointer.vx = (e.clientX - pointer.x) * 0.45;
       pointer.vy = (e.clientY - pointer.y) * 0.45;
@@ -141,8 +142,9 @@ export function initGlobalInteractions() {
     document.querySelector('.auth-page')?.classList.remove('cursor-active');
   });
 
-  // 2. Crisp click ripple wave on buttons, tabs, pills, exam choices
+  // 2. Crisp click ripple wave on buttons, tabs, pills, exam choices (skip on small phones for instant tap feel)
   document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' && window.innerWidth < 768) return;
     const el = e.target.closest?.(RIPPLE_SELECTOR);
     if (el) spawnRipple(el, e.clientX, e.clientY);
   }, { passive: true });

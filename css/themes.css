@@ -432,6 +432,36 @@ html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
   animation: none !important;
 }
 
+/* Mobile & iPad performance overrides (desktop/laptop > 1024px untouched) */
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+  [data-season="noel"] body,
+  [data-season="aurora"] body {
+    background-attachment: scroll;
+  }
+  [data-season="noel"] .auth-card,
+  [data-season="aurora"] .auth-card {
+    background: var(--surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+@media (max-width: 767px) {
+  .atmosphere-canvas {
+    display: none !important;
+  }
+  .fairy-bulb {
+    animation: none !important;
+  }
+  .season-menu {
+    position: fixed;
+    top: 64px;
+    left: 12px;
+    right: 12px;
+    min-width: 0;
+    max-width: calc(100vw - 24px);
+  }
+}
+
 .auth-top-actions {
   position: absolute;
   top: 18px;

@@ -176,6 +176,20 @@ let canvasEl = null;
 let ctx = null;
 let resizeBound = false;
 
+let resizeTimer = null;
+function handleCanvasResize() {
+  if (resizeTimer) clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    resizeTimer = null;
+    if (isPhoneViewport()) {
+      stopSnow();
+      return;
+    }
+    sizeCanvas();
+    syncSnowCanvas();
+  }, 180);
+}
+
 function ensureCanvas() {
   if (canvasEl && document.body.contains(canvasEl)) return;
   canvasEl = document.createElement('canvas');
@@ -186,20 +200,32 @@ function ensureCanvas() {
   sizeCanvas();
   if (!resizeBound) {
     resizeBound = true;
-    window.addEventListener('resize', sizeCanvas);
+    window.addEventListener('resize', handleCanvasResize, { passive: true });
   }
+}
+
+function isPhoneViewport() {
+  return typeof window !== 'undefined' && window.innerWidth < 768;
+}
+
+function isTabletOrTouch() {
+  if (typeof window === 'undefined') return false;
+  const coarse = Boolean(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+  return window.innerWidth <= 1024 || coarse;
 }
 
 function sizeCanvas() {
   if (!canvasEl) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = window.innerWidth;
   const h = window.innerHeight;
+  // Keep desktop/laptop 100% unchanged; cap tablet DPR=1 & lighter count; phone disables canvas in syncSnowCanvas
+  const tablet = isTabletOrTouch();
+  const dpr = tablet ? 1 : Math.min(window.devicePixelRatio || 1, 2);
   canvasEl.width = w * dpr;
   canvasEl.height = h * dpr;
   if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  const count = w < 640 ? 28 : 54;
+  const count = tablet ? 18 : 54;
   flakes = Array.from({ length: count }, () => ({
     x: Math.random() * w,
     y: Math.random() * h,
@@ -287,7 +313,8 @@ export function syncSnowCanvas() {
   const inExam = Boolean(state.user && state.route === 'exam' && state.activeExam && !state.activeExam.submitted);
   document.body.classList.toggle('in-exam-room', inExam);
   const activeSeason = state.season === 'noel' || state.season === 'aurora';
-  if (!activeSeason || state.motion === 'off') {
+  // Gói 3: disable continuous particle canvas on phones (< 768px) for zero lag; desktop/laptop untouched!
+  if (!activeSeason || state.motion === 'off' || isPhoneViewport()) {
     stopSnow();
     return;
   }
