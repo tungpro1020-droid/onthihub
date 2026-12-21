@@ -20,3 +20,6 @@ __pycache__/
 
 # Skills nội bộ của workspace (không đẩy lên repo GitHub Public)
 .agents/
+
+# Bản sao lưu cục bộ (chứa dữ liệu DB & email học sinh — KHÔNG đẩy lên GitHub!)
+backups/
