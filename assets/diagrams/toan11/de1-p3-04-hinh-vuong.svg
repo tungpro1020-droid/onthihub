@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 280" width="280" height="280" font-family="Be Vietnam Pro, Arial, sans-serif">
+  <rect width="280" height="280" fill="#ffffff" rx="10"/>
+  <!-- Outer square ABCD: size 208, origin (36, 36) -->
+  <!-- B(36,36) C(244,36) D(244,244) A(36,244) -->
+  <!-- Level 1 shaded: bottom-left (36,140) 104x104 -->
+  <rect x="36" y="140" width="104" height="104" fill="#f59e0b" fill-opacity="0.72" stroke="#78350f" stroke-width="1.2"/>
+  <!-- Level 2 shaded: inside top-right (140,36) 104x104 -> bottom-left (140,88) 52x52 -->
+  <rect x="140" y="88" width="52" height="52" fill="#f59e0b" fill-opacity="0.72" stroke="#78350f" stroke-width="1.1"/>
+  <!-- Level 3 shaded: (192,62) 26x26 -->
+  <rect x="192" y="62" width="26" height="26" fill="#f59e0b" fill-opacity="0.72" stroke="#78350f" stroke-width="1"/>
+  <!-- Level 4 shaded: (218,49) 13x13 -->
+  <rect x="218" y="49" width="13" height="13" fill="#f59e0b" fill-opacity="0.72" stroke="#78350f" stroke-width="0.9"/>
+  <!-- Level 5 shaded: (231,42.5) 6.5x6.5 -->
+  <rect x="231" y="42.5" width="6.5" height="6.5" fill="#f59e0b" fill-opacity="0.72" stroke="#78350f" stroke-width="0.7"/>
+  <!-- Sub-grid lines -->
+  <g stroke="#78350f" stroke-width="1.1" fill="none">
+    <!-- Level 1 cross -->
+    <line x1="140" y1="36" x2="140" y2="244"/>
+    <line x1="36" y1="140" x2="244" y2="140"/>
+    <!-- Level 2 cross -->
+    <line x1="192" y1="36" x2="192" y2="140"/>
+    <line x1="140" y1="88" x2="244" y2="88"/>
+    <!-- Level 3 cross -->
+    <line x1="218" y1="36" x2="218" y2="88"/>
+    <line x1="192" y1="62" x2="244" y2="62"/>
+    <!-- Level 4 cross -->
+    <line x1="231" y1="36" x2="231" y2="62"/>
+    <line x1="218" y1="49" x2="244" y2="49"/>
+  </g>
+  <!-- Outer frame -->
+  <rect x="36" y="36" width="208" height="208" fill="none" stroke="#0f172a" stroke-width="1.9"/>
+  <!-- Vertex labels -->
+  <g font-size="15" font-style="italic" font-weight="700" fill="#0f172a">
+    <text x="19" y="38">B</text>
+    <text x="250" y="38">C</text>
+    <text x="19" y="252">A</text>
+    <text x="250" y="252">D</text>
+  </g>
+  <!-- Side length label -->
+  <text x="132" y="264" font-size="12.5" font-weight="600" fill="#334155" text-anchor="middle">Cạnh = 2</text>
+</svg>

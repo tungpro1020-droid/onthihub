@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 310" width="340" height="310" font-family="Be Vietnam Pro, Arial, sans-serif">
+  <rect width="340" height="310" fill="#ffffff" rx="10"/>
+  <!-- Floor ellipse -->
+  <ellipse cx="148" cy="256" rx="116" ry="26" fill="#e2e8f0" stroke="#cbd5e1" stroke-width="1"/>
+  <!-- Helper macro drawn manually bottom-to-top isometric cubes, ratio 2/3 -->
+  <!-- Cube 1: cx=148, baseY=262, rx=72, ry=24, h=86 -->
+  <g stroke="#334155" stroke-width="1.2" stroke-linejoin="round">
+    <polygon points="76,176 148,200 148,268 76,244" fill="#99c5d8"/>
+    <polygon points="148,200 220,176 220,244 148,268" fill="#6aa9c2"/>
+    <polygon points="148,152 220,176 148,200 76,176" fill="#cfe6ef"/>
+  </g>
+  <!-- Cube 2: cx=148, baseY=176, rx=48, ry=16, h=57 -->
+  <g stroke="#334155" stroke-width="1.15" stroke-linejoin="round">
+    <polygon points="100,119 148,135 148,192 100,176" fill="#7fd3be"/>
+    <polygon points="148,135 196,119 196,176 148,192" fill="#46b59a"/>
+    <polygon points="148,103 196,119 148,135 100,119" fill="#b7ebde"/>
+  </g>
+  <!-- Cube 3: cx=148, baseY=119, rx=32, ry=10.7, h=38 -->
+  <g stroke="#334155" stroke-width="1.1" stroke-linejoin="round">
+    <polygon points="116,81 148,91.7 148,129.7 116,119" fill="#a7df8a"/>
+    <polygon points="148,91.7 180,81 180,119 148,129.7" fill="#6cb851"/>
+    <polygon points="148,70.3 180,81 148,91.7 116,81" fill="#d1f0c0"/>
+  </g>
+  <!-- Cube 4: cx=148, baseY=81, rx=21.3, ry=7.1, h=25.3 -->
+  <g stroke="#334155" stroke-width="1" stroke-linejoin="round">
+    <polygon points="126.7,55.7 148,62.8 148,88.1 126.7,81" fill="#fde08d"/>
+    <polygon points="148,62.8 169.3,55.7 169.3,81 148,88.1" fill="#eab308"/>
+    <polygon points="148,48.6 169.3,55.7 148,62.8 126.7,55.7" fill="#fef3c7"/>
+  </g>
+  <!-- Cube 5: cx=148, baseY=55.7, rx=14.2, ry=4.7, h=16.8 -->
+  <g stroke="#334155" stroke-width="0.9" stroke-linejoin="round">
+    <polygon points="133.8,38.9 148,43.6 148,60.4 133.8,55.7" fill="#fdba74"/>
+    <polygon points="148,43.6 162.2,38.9 162.2,55.7 148,60.4" fill="#ea580c"/>
+    <polygon points="148,34.2 162.2,38.9 148,43.6 133.8,38.9" fill="#ffedd5"/>
+  </g>
+  <!-- Cube 6 tiny -->
+  <g stroke="#334155" stroke-width="0.8" stroke-linejoin="round">
+    <polygon points="138.5,27.5 148,30.7 148,42 138.5,38.9" fill="#c4b5fd"/>
+    <polygon points="148,30.7 157.5,27.5 157.5,38.9 148,42" fill="#7c3aed"/>
+    <polygon points="148,24.4 157.5,27.5 148,30.7 138.5,27.5" fill="#ede9fe"/>
+  </g>
+  <!-- Dots going upward -->
+  <g fill="#475569">
+    <circle cx="148" cy="18" r="1.8"/>
+    <circle cx="148" cy="12" r="1.4"/>
+    <circle cx="148" cy="7" r="1"/>
+  </g>
+  <!-- Labels -->
+  <g font-size="12" font-weight="600" fill="#1e293b">
+    <text x="228" y="218">a₁ = 5 dm</text>
+    <text x="204" y="153">a₂ = ⅔ a₁</text>
+    <text x="188" y="106">a₃ = ⅔ a₂</text>
+  </g>
+  <text x="148" y="298" font-size="11.5" font-style="italic" fill="#475569" text-anchor="middle">Sàn phẳng (không sơn đáy dưới cùng)</text>
+</svg>

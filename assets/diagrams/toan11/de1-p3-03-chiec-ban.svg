@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 250" width="380" height="250" font-family="Be Vietnam Pro, Arial, sans-serif">
+  <rect width="380" height="250" fill="#ffffff" rx="10"/>
+  <!-- Tabletop parallelogram: A(52,102) B(126,52) C(332,52) D(258,102) -->
+  <!-- Legs (parallel vertical): AM=65.5, BN=64.5, CH=64, DK=? -->
+  <!-- Rear leg BN (partially behind tabletop) -->
+  <line x1="126" y1="52" x2="126" y2="165" stroke="#475569" stroke-width="4" stroke-dasharray="4,3"/>
+  <!-- Front tabletop slab shadow -->
+  <polygon points="52,102 258,102 332,52 332,60 258,110 52,110" fill="#1e3a8a" fill-opacity="0.88"/>
+  <!-- Tabletop surface -->
+  <polygon points="52,102 126,52 332,52 258,102" fill="#3b82f6" fill-opacity="0.88" stroke="#1e3a8a" stroke-width="1.6"/>
+  <!-- Front/side legs -->
+  <g stroke="#334155" stroke-width="5" stroke-linecap="round">
+    <line x1="52" y1="110" x2="52" y2="220"/>
+    <line x1="332" y1="60" x2="332" y2="168"/>
+    <line x1="258" y1="110" x2="258" y2="218"/>
+  </g>
+  <!-- Highlight feet dots -->
+  <g fill="#0f172a">
+    <circle cx="52" cy="102" r="3"/>
+    <circle cx="126" cy="52" r="3"/>
+    <circle cx="332" cy="52" r="3"/>
+    <circle cx="258" cy="102" r="3"/>
+    <circle cx="52" cy="220" r="3.5" fill="#e11d48"/>
+    <circle cx="126" cy="165" r="3.5" fill="#e11d48"/>
+    <circle cx="332" cy="168" r="3.5" fill="#e11d48"/>
+    <circle cx="258" cy="218" r="3.5" fill="#e11d48"/>
+  </g>
+  <!-- Connecting coplanar base frame (dashed) -->
+  <g stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4,4">
+    <line x1="52" y1="220" x2="126" y2="165"/>
+    <line x1="126" y1="165" x2="332" y2="168"/>
+    <line x1="332" y1="168" x2="258" y2="218"/>
+    <line x1="258" y1="218" x2="52" y2="220"/>
+  </g>
+  <!-- Labels -->
+  <g font-size="14" font-style="italic" font-weight="700" fill="#0f172a">
+    <text x="34" y="102">A</text>
+    <text x="112" y="45">B</text>
+    <text x="336" y="48">C</text>
+    <text x="242" y="96">D</text>
+    <text x="32" y="226">M</text>
+    <text x="108" y="170">N</text>
+    <text x="340" y="173">H</text>
+    <text x="239" y="226">K</text>
+  </g>
+  <!-- Dimension hints -->
+  <g font-size="11.5" font-weight="600" fill="#1e40af">
+    <text x="58" y="168">65,5 cm</text>
+    <text x="132" y="142">64,5 cm</text>
+    <text x="275" y="138">64 cm</text>
+    <text x="266" y="182" fill="#e11d48">? mm</text>
+  </g>
+</svg>

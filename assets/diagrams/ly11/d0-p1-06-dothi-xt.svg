@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 220" width="380" height="220" font-family="Be Vietnam Pro, Arial, sans-serif">
+  <rect width="380" height="220" fill="#ffffff" rx="10"/>
+  <!-- Grid: x=50 to 350 (0 to 0.5s, 55px per 0.1s), y=110 center (35px per 1cm) -->
+  <g stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4,3">
+    <line x1="105" y1="30" x2="105" y2="195"/>
+    <line x1="160" y1="30" x2="160" y2="195"/>
+    <line x1="215" y1="30" x2="215" y2="195"/>
+    <line x1="270" y1="30" x2="270" y2="195"/>
+    <line x1="325" y1="30" x2="325" y2="195"/>
+    <line x1="50" y1="40" x2="345" y2="40"/>
+    <line x1="50" y1="75" x2="345" y2="75"/>
+    <line x1="50" y1="145" x2="345" y2="145"/>
+    <line x1="50" y1="180" x2="345" y2="180"/>
+  </g>
+  <!-- Axes -->
+  <g stroke="#0f172a" stroke-width="1.6">
+    <line x1="40" y1="110" x2="358" y2="110"/>
+    <polygon points="358,110 350,106 350,114" fill="#0f172a"/>
+    <line x1="50" y1="202" x2="50" y2="20"/>
+    <polygon points="50,20 46,28 54,28" fill="#0f172a"/>
+  </g>
+  <!-- Sinusoid x = 2 sin(2*pi*t/0.4): t in [0, 0.5] => 50 + 550*t, y = 110 - 70*sin(5*pi*t) -->
+  <path fill="none" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round"
+    d="M50,110 C68,65 86,40 105,40 C124,40 142,65 160,110 C178,155 196,180 215,180 C234,180 252,155 270,110 C288,65 306,40 325,40 C333,40 340,48 345,58"/>
+  <!-- Labels -->
+  <g font-size="11.5" fill="#0f172a" font-weight="600">
+    <text x="12" y="24" font-style="italic">x (cm)</text>
+    <text x="342" y="132" font-style="italic">t (s)</text>
+    <text x="38" y="124">O</text>
+    <text x="36" y="44">2</text>
+    <text x="36" y="79">1</text>
+    <text x="31" y="149">-1</text>
+    <text x="31" y="184">-2</text>
+    <text x="96" y="125">0,1</text>
+    <text x="151" y="125">0,2</text>
+    <text x="206" y="125">0,3</text>
+    <text x="261" y="125">0,4</text>
+    <text x="316" y="125">0,5</text>
+  </g>
+</svg>

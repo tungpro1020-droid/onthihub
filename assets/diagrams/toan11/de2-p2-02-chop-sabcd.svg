@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 300" width="360" height="300" font-family="Be Vietnam Pro, Arial, sans-serif">
+  <rect width="360" height="300" fill="#ffffff" rx="10"/>
+  <!-- S(148,24) A(42,202) D(322,202) B(98,266) C(191,266) -->
+  <!-- Note AD = 280, BC = 93 (ratio ~3:1) -->
+  <!-- M on SA: AM = 2MS => M = S + (1/3)(A-S) = (113,83) -->
+  <!-- P on AD: AP = 2PD => P = A + (2/3)(D-A) = (229,202) -->
+  <!-- O = AC n BD: in trapezoid AD=3BC, t from B to D = 1/4, from C to A = 1/4 -->
+  <!-- O = B + (1/4)(D-B) = (98+56, 266-16) = (154,250) -->
+  <!-- Plane (MBP) tint -->
+  <polygon points="113,83 98,266 229,202" fill="#e11d48" fill-opacity="0.09"/>
+  <!-- Hidden edges (dashed) -->
+  <g stroke="#475569" stroke-width="1.35" stroke-dasharray="5,4">
+    <line x1="42" y1="202" x2="322" y2="202"/>
+    <line x1="42" y1="202" x2="191" y2="266"/>
+    <line x1="98" y1="266" x2="322" y2="202"/>
+    <line x1="113" y1="83" x2="229" y2="202"/>
+    <line x1="98" y1="266" x2="229" y2="202"/>
+  </g>
+  <!-- Visible pyramid edges -->
+  <g stroke="#0f172a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <line x1="148" y1="24" x2="42" y2="202"/>
+    <line x1="148" y1="24" x2="98" y2="266"/>
+    <line x1="148" y1="24" x2="191" y2="266"/>
+    <line x1="148" y1="24" x2="322" y2="202"/>
+    <line x1="42" y1="202" x2="98" y2="266"/>
+    <line x1="98" y1="266" x2="191" y2="266"/>
+    <line x1="191" y1="266" x2="322" y2="202"/>
+  </g>
+  <!-- Highlight MB -->
+  <line x1="113" y1="83" x2="98" y2="266" stroke="#e11d48" stroke-width="1.8"/>
+  <!-- Highlight MP -->
+  <line x1="113" y1="83" x2="229" y2="202" stroke="#e11d48" stroke-width="1.7" stroke-dasharray="5,3"/>
+  <!-- Points -->
+  <g fill="#0f172a">
+    <circle cx="148" cy="24" r="3"/>
+    <circle cx="42" cy="202" r="3"/>
+    <circle cx="98" cy="266" r="3"/>
+    <circle cx="191" cy="266" r="3"/>
+    <circle cx="322" cy="202" r="3"/>
+  </g>
+  <g fill="#e11d48">
+    <circle cx="113" cy="83" r="3.4"/>
+    <circle cx="229" cy="202" r="3.4"/>
+    <circle cx="154" cy="250" r="3.4"/>
+  </g>
+  <!-- Labels -->
+  <g font-size="14" font-style="italic" font-weight="700" fill="#0f172a">
+    <text x="144" y="16">S</text>
+    <text x="24" y="206">A</text>
+    <text x="86" y="284">B</text>
+    <text x="190" y="284">C</text>
+    <text x="328" y="206">D</text>
+    <text x="92" y="83" fill="#e11d48">M</text>
+    <text x="226" y="192" fill="#e11d48">P</text>
+    <text x="151" y="242" fill="#e11d48">O</text>
+  </g>
+</svg>

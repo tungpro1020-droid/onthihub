@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 220" width="420" height="220" font-family="Be Vietnam Pro, Arial, sans-serif">
+  <rect width="420" height="220" fill="#ffffff" rx="10"/>
+  <!-- Origin at x=82, y=104. Scale: 25cm -> 75px (3px/cm), 6cm -> 52px -->
+  <!-- Grid guides -->
+  <g stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4,3">
+    <line x1="82" y1="52" x2="345" y2="52"/>
+    <line x1="82" y1="156" x2="345" y2="156"/>
+    <line x1="157" y1="42" x2="157" y2="165"/>
+    <line x1="232" y1="42" x2="232" y2="165"/>
+    <line x1="307" y1="42" x2="307" y2="165"/>
+  </g>
+  <!-- Axes -->
+  <g stroke="#0f172a" stroke-width="1.6">
+    <line x1="72" y1="104" x2="395" y2="104"/>
+    <polygon points="395,104 387,100 387,108" fill="#0f172a"/>
+    <line x1="82" y1="185" x2="82" y2="22"/>
+    <polygon points="82,22 78,30 86,30" fill="#0f172a"/>
+  </g>
+  <!-- u(x) = -6 sin(2*pi*x/50): x=0 -> 0 going down, x=12.5(119.5)-> -6(156), x=25(157)->0, x=37.5(194.5)->+6(52), x=50(232)->0, x=62.5(269.5)->-6(156), x=75(307)->0, x=87.5(344.5)->+6(52) -->
+  <path fill="none" stroke="#1e3a8a" stroke-width="2.6" stroke-linecap="round"
+    d="M82,104 C95,134 107,156 119.5,156 C132,156 144,134 157,104 C170,74 182,52 194.5,52 C207,52 219,74 232,104 C245,134 257,156 269.5,156 C282,156 294,134 307,104 C320,74 332,52 344.5,52"/>
+  <!-- Propagation arrow -->
+  <g stroke="#dc2626" stroke-width="2" fill="none">
+    <line x1="180" y1="188" x2="292" y2="188"/>
+    <polygon points="292,188 282,183 282,193" fill="#dc2626"/>
+  </g>
+  <text x="236" y="206" font-size="11.5" font-weight="700" fill="#dc2626" text-anchor="middle">hướng truyền sóng</text>
+  <!-- Labels -->
+  <g font-size="12" font-weight="700" fill="#0f172a">
+    <text x="58" y="20">Li độ (cm)</text>
+    <text x="12" y="108">Nguồn sóng</text>
+    <text x="68" y="56">6</text>
+    <text x="62" y="160">-6</text>
+    <text x="72" y="119">0</text>
+    <text x="150" y="99">25</text>
+    <text x="225" y="99">50</text>
+    <text x="300" y="99">75</text>
+    <text x="315" y="122">Khoảng cách (cm)</text>
+  </g>
+</svg>
