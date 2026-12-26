@@ -43,6 +43,10 @@ const audioEls = new Map();
 let voiceUsers = new Map();
 /** Map<peerId, 'connecting' | 'connected' | 'failed'> */
 const connStates = new Map();
+/** Map<peerId, number> */
+const disconnectTimers = new Map();
+/** Map<peerId, number> */
+const iceRestartCounts = new Map();
 
 let audioCtx = null;
 const analysers = new Map(); // key: 'local' or peerId -> { analyser, data, source }
@@ -252,13 +256,29 @@ function syncPresenceMeta() {
   }
 }
 
+function serializeSdp(desc) {
+  if (!desc) return null;
+  return { type: desc.type, sdp: desc.sdp };
+}
+
+function clearDisconnectTimer(peerId) {
+  const t = disconnectTimers.get(peerId);
+  if (t) {
+    clearTimeout(t);
+    disconnectTimers.delete(peerId);
+  }
+}
+
 function removePeer(peerId) {
+  clearDisconnectTimer(peerId);
+  iceRestartCounts.delete(peerId);
   const pc = peers.get(peerId);
   if (pc) {
     try {
       pc.onicecandidate = null;
       pc.ontrack = null;
       pc.onconnectionstatechange = null;
+      pc.oniceconnectionstatechange = null;
       pc.close();
     } catch {
       // ignore
@@ -273,6 +293,60 @@ function removePeer(peerId) {
     el.srcObject = null;
     el.remove();
     audioEls.delete(peerId);
+  }
+}
+
+function handlePeerStateChange(peerId, pc) {
+  const st = pc.connectionState || pc.iceConnectionState;
+  const iceSt = pc.iceConnectionState;
+
+  if (st === 'connected' || iceSt === 'connected' || iceSt === 'completed') {
+    clearDisconnectTimer(peerId);
+    iceRestartCounts.delete(peerId);
+    if (connStates.get(peerId) !== 'connected') {
+      connStates.set(peerId, 'connected');
+      notify();
+    }
+    return;
+  }
+
+  if (st === 'failed' || iceSt === 'failed') {
+    clearDisconnectTimer(peerId);
+    const tries = iceRestartCounts.get(peerId) || 0;
+    if (String(myUserId) > peerId && tries < 1) {
+      iceRestartCounts.set(peerId, tries + 1);
+      connStates.set(peerId, 'connecting');
+      notify();
+      makeOffer(peerId, { iceRestart: true });
+      return;
+    }
+    if (connStates.get(peerId) !== 'failed') {
+      connStates.set(peerId, 'failed');
+      console.warn('[VoiceChat] P2P ICE failed with peer', peerId, '— likely symmetric NAT / CGNAT (TURN server needed).');
+      notify();
+    }
+    return;
+  }
+
+  if (st === 'disconnected' || iceSt === 'disconnected') {
+    if (!disconnectTimers.has(peerId)) {
+      const tid = setTimeout(() => {
+        disconnectTimers.delete(peerId);
+        if (!peers.has(peerId)) return;
+        const cur = peers.get(peerId);
+        if (cur.connectionState !== 'connected' && cur.iceConnectionState !== 'connected' && cur.iceConnectionState !== 'completed') {
+          connStates.set(peerId, 'failed');
+          notify();
+        }
+      }, 4500);
+      disconnectTimers.set(peerId, tid);
+    }
+    return;
+  }
+
+  if (connStates.get(peerId) !== 'connecting') {
+    connStates.set(peerId, 'connecting');
+    notify();
   }
 }
 
@@ -291,11 +365,18 @@ function getOrCreatePeer(peerId) {
 
   pc.onicecandidate = (ev) => {
     if (ev.candidate && channel) {
+      const cand = ev.candidate.toJSON
+        ? ev.candidate.toJSON()
+        : {
+            candidate: ev.candidate.candidate,
+            sdpMid: ev.candidate.sdpMid,
+            sdpMLineIndex: ev.candidate.sdpMLineIndex,
+          };
       channel.sendSignal({
         type: 'ice-candidate',
         from: myUserId,
         to: peerId,
-        candidate: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate,
+        candidate: cand,
       });
     }
   };
@@ -318,13 +399,8 @@ function getOrCreatePeer(peerId) {
     attachAnalyser(peerId, stream);
   };
 
-  pc.onconnectionstatechange = () => {
-    const st = pc.connectionState;
-    if (st === 'connected') connStates.set(peerId, 'connected');
-    else if (st === 'failed' || st === 'disconnected') connStates.set(peerId, 'failed');
-    else connStates.set(peerId, 'connecting');
-    notify();
-  };
+  pc.onconnectionstatechange = () => handlePeerStateChange(peerId, pc);
+  pc.oniceconnectionstatechange = () => handlePeerStateChange(peerId, pc);
 
   return pc;
 }
@@ -342,16 +418,20 @@ async function flushPendingCandidates(peerId, pc) {
   }
 }
 
-async function makeOffer(peerId) {
+async function makeOffer(peerId, { iceRestart = false } = {}) {
   const pc = getOrCreatePeer(peerId);
   try {
-    const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
+    const offer = await pc.createOffer({
+      offerToReceiveAudio: true,
+      offerToReceiveVideo: false,
+      ...(iceRestart ? { iceRestart: true } : {}),
+    });
     await pc.setLocalDescription(offer);
     channel?.sendSignal({
       type: 'offer',
       from: myUserId,
       to: peerId,
-      sdp: pc.localDescription,
+      sdp: serializeSdp(pc.localDescription),
     });
   } catch {
     connStates.set(peerId, 'failed');
@@ -379,7 +459,7 @@ async function handleSignal(payload) {
         type: 'answer',
         from: myUserId,
         to: fromId,
-        sdp: pc.localDescription,
+        sdp: serializeSdp(pc.localDescription),
       });
     } catch {
       connStates.set(fromId, 'failed');
