@@ -23,3 +23,6 @@ __pycache__/
 
 # Bản sao lưu cục bộ (chứa dữ liệu DB & email học sinh — KHÔNG đẩy lên GitHub!)
 backups/
+
+# Kho đề thi gốc lưu trữ cục bộ (không đẩy lên GitHub)
+De_Thi/

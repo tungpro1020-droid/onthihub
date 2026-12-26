@@ -97,9 +97,97 @@ export function renderRichText(raw) {
 export function stripToPlainPreview(raw, maxLen = 110) {
   const s = String(raw ?? '')
     .replace(/!\[[^\]]*\]\([^)]+\)/g, '[Hình] ')
+    .replace(/^#{1,6}\s+/gm, '')
     .replace(/\$\$|\$|\\\(|\\\)|\\\[|\\\]/g, '')
     .replace(/\*\*/g, '')
     .replace(/\s+/g, ' ')
     .trim();
   return s.length > maxLen ? s.slice(0, maxLen) + '…' : s;
+}
+
+/**
+ * Safe block-level Markdown + LaTeX renderer for study outline summaries (`summary_md`).
+ * Converts #, ##, ### headings, - / * bullets, numbered lists, and > quotes without leaking raw `#`.
+ * All HTML is escaped via renderRichText().
+ */
+export function renderRichMarkdown(raw) {
+  const input = String(raw ?? '').replace(/\r\n/g, '\n').trim();
+  if (!input) return '';
+
+  // Protect multi-line display math blocks ($$...$$ and \[...\]) before splitting lines
+  const mathBlocks = [];
+  const tokenized = input.replace(/(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\])/g, (m) => {
+    const idx = mathBlocks.length;
+    mathBlocks.push(m);
+    return `\n\u0000MBLK_${idx}\u0000\n`;
+  });
+
+  const lines = tokenized.split('\n');
+  const html = [];
+  let listType = null; // 'ul' | 'ol' | null
+
+  const closeList = () => {
+    if (listType) {
+      html.push(`</${listType}>`);
+      listType = null;
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      closeList();
+      continue;
+    }
+    const blkMatch = line.match(/^\u0000MBLK_(\d+)\u0000$/);
+    if (blkMatch) {
+      closeList();
+      html.push(`<div class="md-math-block">${renderRichText(mathBlocks[Number(blkMatch[1])])}</div>`);
+      continue;
+    }
+    const hMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    if (hMatch) {
+      closeList();
+      const lvl = Math.min(4, hMatch[1].length);
+      const tag = lvl === 1 ? 'h2' : lvl === 2 ? 'h3' : 'h4';
+      html.push(`<${tag} class="md-h md-h${lvl}">${renderRichText(hMatch[2])}</${tag}>`);
+      continue;
+    }
+    if (/^[-*_]{3,}$/.test(line)) {
+      closeList();
+      html.push('<hr class="md-hr" />');
+      continue;
+    }
+    const ulMatch = line.match(/^[-*•]\s+(.+)$/);
+    if (ulMatch) {
+      if (listType !== 'ul') {
+        closeList();
+        html.push('<ul class="md-list">');
+        listType = 'ul';
+      }
+      html.push(`<li>${renderRichText(ulMatch[1])}</li>`);
+      continue;
+    }
+    const olMatch = line.match(/^\d+[.)]\s+(.+)$/);
+    if (olMatch) {
+      if (listType !== 'ol') {
+        closeList();
+        html.push('<ol class="md-list">');
+        listType = 'ol';
+      }
+      html.push(`<li>${renderRichText(olMatch[1])}</li>`);
+      continue;
+    }
+    const qMatch = line.match(/^>\s*(.+)$/);
+    if (qMatch) {
+      closeList();
+      html.push(`<blockquote class="md-quote">${renderRichText(qMatch[1])}</blockquote>`);
+      continue;
+    }
+    closeList();
+    html.push(`<p class="md-p">${renderRichText(line)}</p>`);
+  }
+
+  closeList();
+  return html.join('\n');
 }

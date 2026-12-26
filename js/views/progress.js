@@ -93,6 +93,16 @@ async function openAttemptReplayModal(attempt) {
                 <div class="rich-text fw-600 text-sm mb-2">${renderRichText(q.content)}</div>
                 <div class="text-xs mb-1"><strong>Bạn chọn:</strong> <span class="${ok ? 'text-success' : 'text-danger'} rich-text">${renderRichText(formatAnswerText(q, ans))}</span></div>
                 <div class="text-xs mb-2"><strong>Đáp án đúng:</strong> ${isHidden ? `<span class="text-muted">Đã ẩn (bài nộp dưới 50% số câu)</span>` : `<span class="text-success rich-text">${renderRichText(formatAnswerText(q, rev.correct_answer))}</span>`}</div>
+                ${!isHidden && q.type === 'essay' && Array.isArray(rev.essay_breakdown) && rev.essay_breakdown.length ? `
+                  <div class="essay-breakdown-card mb-2" style="padding:8px 10px;">
+                    <div class="text-xs fw-700 mb-1">Barem ý: ${Math.round(Number(rev.score_ratio || 0) * 100)}% đầy đủ</div>
+                    <div class="flex gap-1 flex-wrap">
+                      ${rev.essay_breakdown.map((c) => `<span class="badge ${c.status === 'met' ? 'badge-success' : c.status === 'partial' ? 'badge-warning' : 'badge-danger'}" style="font-size:10.5px;">${c.status === 'met' ? '✓' : c.status === 'partial' ? '◐' : '×'} ${escapeHtml(c.label || '')}</span>`).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+                ${!isHidden && rev.ai_feedback ? `<div class="writing-feedback-box ${ok ? 'ai-ok' : 'ai-warn'} mb-2"><strong>${rev.grade_method === 'ai' ? '✨ Nhận xét AI:' : 'Ghi chú:'}</strong> ${escapeHtml(rev.ai_feedback)}</div>` : ''}
+                ${!isHidden && rev.audio_script ? `<details class="transcript-details mb-2"><summary>Xem transcript bài nghe</summary><div class="mt-1 rich-text text-xs">${renderRichText(rev.audio_script)}</div></details>` : ''}
                 ${!isHidden && rev.explanation ? `<div class="text-xs text-secondary rich-text" style="border-top:1px solid var(--border);padding-top:6px;"><strong>Lời giải:</strong> ${renderRichText(rev.explanation)}</div>` : ''}
               </div>
             `;

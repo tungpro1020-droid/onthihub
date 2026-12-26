@@ -1011,13 +1011,32 @@ a {
   .hide-mobile { display: none !important; }
 }
 
-/* Print Stylesheet for Wrong Answer Bank */
+/* Print Stylesheet for Wrong Answer Bank & Exam Outline PDF Export */
 @media print {
-  .sidebar, .topbar, .mobile-bottom-nav, .pomodoro-panel, .toast-root, .no-print {
+  .sidebar, .topbar, .mobile-bottom-nav, .pomodoro-panel, .toast-root,
+  .modal-root, .cmdk-root, .season-atmos, .latex-float-layer, .snow-canvas,
+  .topbar-lights, .no-print {
     display: none !important;
   }
   .main-area { margin-left: 0 !important; }
-  .main-content { max-width: 100%; padding: 0; }
-  body { background: #fff; color: #000; }
-  .card { break-inside: avoid; box-shadow: none; border-color: #cbd5e1; }
+  .main-content { max-width: 100% !important; padding: 0 !important; }
+  html, body { background: #fff !important; color: #111827 !important; }
+  .card, .card-soft, .outline-q-card {
+    background: #fff !important;
+    color: #111827 !important;
+    box-shadow: none !important;
+    border-color: #cbd5e1 !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .outline-print-header { display: block !important; border-bottom: 2px solid #111827; padding-bottom: 10px; margin-bottom: 16px; }
+  .outline-section-title { color: #111827 !important; border-color: #334155 !important; }
+  body.print-blank-mode .outline-answer-box,
+  body.print-blank-mode .outline-ans-mark {
+    display: none !important;
+  }
+  body.print-blank-mode .outline-write-lines {
+    display: block !important;
+  }
+  a { text-decoration: none; color: inherit; }
 }

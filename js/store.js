@@ -8,6 +8,30 @@ const THEME_KEY = 'onthihub_theme';
 const SEASON_KEY = 'onthihub_season';
 const MOTION_KEY = 'onthihub_motion';
 const SESSION_EXAM_KEY = 'onthihub_active_exam_v1';
+const PENDING_ROUTE_KEY = 'onthihub_pending_route';
+
+export function savePendingRoute(hashRoute) {
+  const clean = String(hashRoute || '').replace(/^#\/?/, '').trim();
+  if (!clean || clean === 'auth') return;
+  try {
+    sessionStorage.setItem(PENDING_ROUTE_KEY, clean);
+  } catch {
+    // ignore
+  }
+}
+
+export function consumePendingRoute() {
+  try {
+    const val = sessionStorage.getItem(PENDING_ROUTE_KEY);
+    if (val) {
+      sessionStorage.removeItem(PENDING_ROUTE_KEY);
+      return val;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
 
 export const state = {
   user: null,

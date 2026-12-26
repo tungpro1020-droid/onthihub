@@ -8,7 +8,7 @@ import { APP_CONFIG } from '../config.js';
 import * as db from '../db.js';
 import { icon } from '../icons.js';
 import { escapeHtml } from '../math.js';
-import { navigate, refreshData, state, toggleTheme, triggerRender } from '../store.js';
+import { consumePendingRoute, navigate, refreshData, state, toggleTheme, triggerRender } from '../store.js';
 import { showToast } from '../toast.js';
 
 let authTab = 'login'; // 'login' | 'register' | 'forgot'
@@ -221,7 +221,7 @@ export function bindAuthEvents() {
       state.user = await db.signIn({ email, password });
       await refreshData();
       showToast(`Xin chào ${state.user.full_name}!`, 'success');
-      navigate(state.user.role === 'admin' ? 'admin' : 'dashboard');
+      navigate(consumePendingRoute() || (state.user.role === 'admin' ? 'admin' : 'dashboard'));
     } catch (err) {
       errorMsg = err.message || 'Không thể đăng nhập tài khoản Demo.';
     } finally {
@@ -265,7 +265,7 @@ export function bindAuthEvents() {
         state.user = await db.signIn({ email, password });
         await refreshData();
         showToast(`Chào mừng ${state.user.full_name} quay lại!`, 'success');
-        navigate('dashboard');
+        navigate(consumePendingRoute() || 'dashboard');
       } else if (authTab === 'register') {
         const res = await db.signUp({ email, password, fullName, gradeLevel, school });
         if (res.needsEmailConfirm) {
@@ -275,7 +275,7 @@ export function bindAuthEvents() {
           state.user = res.user;
           await refreshData();
           showToast('Tạo tài khoản thành công! Chúc bạn ôn thi thật tốt.', 'success');
-          navigate('dashboard');
+          navigate(consumePendingRoute() || 'dashboard');
         }
       } else {
         await db.resetPassword(email);

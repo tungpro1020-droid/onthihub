@@ -30,6 +30,7 @@ import {
   daysAgoIso,
   evaluateQuestion,
   normalizeKeywordsList,
+  normalizeRubricList,
   todayIsoDate,
   uid,
 } from './utils.js';
@@ -583,9 +584,94 @@ export async function checkPracticeAnswer(questionId, answer) {
     correct_subs: ev.correctSubs,
     earned_points: ev.earnedPoints,
     max_points: ev.maxPoints,
+    score_ratio: ev.scoreRatio ?? (ev.isCorrect ? 1 : 0),
+    essay_breakdown: ev.essayBreakdown || [],
     correct_answer: q.correct_answer,
     explanation: q.explanation,
+    audio_script: q.audio_script || '',
+    grade_method: q.type === 'essay'
+      ? ((q.essay_rubric || []).length ? 'rubric' : 'pending_ai')
+      : q.type === 'writing'
+        ? (ev.isCorrect ? 'exact' : 'pending_ai')
+        : 'rule',
   };
+}
+
+export async function getExamOutline(examId, includeAnswers = false) {
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('get_exam_outline', {
+      p_exam_id: examId,
+      p_include_answers: Boolean(includeAnswers),
+    });
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  const db = await ensureLocalDb();
+  const exam = db.exams.find((e) => e.id === examId);
+  if (!exam) throw new Error('Không tìm thấy đề thi.');
+  const noteRow = db._examNotes?.[`${db.session_user_id}|${examId}`];
+  const qs = db.questions
+    .filter((q) => q.exam_id === examId)
+    .sort((a, b) => (a.question_order || 0) - (b.question_order || 0))
+    .map((q) => ({
+      ...q,
+      essay_rubric: includeAnswers
+        ? (q.essay_rubric || [])
+        : (q.essay_rubric || []).map(({ id, label, min_hits, weight }) => ({ id, label, min_hits, weight })),
+      audio_script: includeAnswers ? (q.audio_script || '') : '',
+      correct_answer: includeAnswers ? q.correct_answer : null,
+      explanation: includeAnswers ? (q.explanation || '') : '',
+    }));
+  if (includeAnswers) {
+    db._practiceReveals = db._practiceReveals || {};
+    for (const q of qs) db._practiceReveals[q.id] = Date.now();
+    writeLocalDb(db);
+  }
+  return {
+    exam,
+    note: noteRow?.note || '',
+    answers_included: Boolean(includeAnswers),
+    questions: qs,
+  };
+}
+
+export async function saveExamNote(user, examId, note) {
+  if (!user || !examId) throw new Error('Thiếu thông tin đề thi.');
+  const cleanNote = String(note ?? '').slice(0, 10000);
+  if (mode === 'supabase') {
+    const { error } = await supabaseClient
+      .from('exam_notes')
+      .upsert({
+        user_id: user.id,
+        exam_id: examId,
+        note: cleanNote,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id,exam_id' });
+    if (error) throw new Error(error.message);
+    return cleanNote;
+  }
+
+  const db = await ensureLocalDb();
+  db._examNotes = db._examNotes || {};
+  db._examNotes[`${user.id}|${examId}`] = { note: cleanNote, updated_at: new Date().toISOString() };
+  writeLocalDb(db);
+  return cleanNote;
+}
+
+export async function gradeWritingWithAi(payload = {}) {
+  if (mode !== 'supabase' || !supabaseClient) {
+    return { ai_configured: false, grades: {} };
+  }
+  try {
+    const { data, error } = await supabaseClient.functions.invoke('grade-writing', {
+      body: payload,
+    });
+    if (error) return { ai_configured: false, error: error.message };
+    return data || { ai_configured: false };
+  } catch (err) {
+    return { ai_configured: false, error: err?.message || 'ai_unavailable' };
+  }
 }
 
 export async function getAttemptReview(attemptId) {
@@ -610,8 +696,11 @@ export async function getAttemptReview(attemptId) {
       correct_subs: ev.correctSubs,
       earned_points: ev.earnedPoints,
       max_points: ev.maxPoints,
+      score_ratio: ev.scoreRatio ?? (ev.isCorrect ? 1 : 0),
+      essay_breakdown: ev.essayBreakdown || [],
       correct_answer: q.correct_answer,
       explanation: q.explanation,
+      audio_script: q.audio_script || '',
     };
   }
   return reviews;
@@ -713,8 +802,12 @@ export async function submitExamAttemptServer(user, sessionState, answers = {}) 
       correct_subs: ev.correctSubs,
       earned_points: ev.earnedPoints,
       max_points: ev.maxPoints,
+      score_ratio: ev.scoreRatio ?? (ev.isCorrect ? 1 : 0),
+      essay_breakdown: ev.essayBreakdown || [],
       correct_answer: q.correct_answer,
       explanation: q.explanation,
+      audio_script: q.audio_script || '',
+      grade_method: q.type === 'essay' ? ((q.essay_rubric || []).length ? 'rubric' : 'pending_ai') : (q.type === 'writing' ? 'exact' : 'rule'),
     };
   }
 
@@ -1594,6 +1687,7 @@ export async function saveExam(exam) {
     subject_id: exam.subject_id,
     title: String(exam.title).trim(),
     description: String(exam.description || '').trim(),
+    summary_md: String(exam.summary_md || '').trim(),
     duration_minutes: Math.max(1, Number(exam.duration_minutes) || 30),
     difficulty: exam.difficulty || 'medium',
     grade_level: String(exam.grade_level || 'Lớp 12').trim(),
@@ -1631,19 +1725,29 @@ export async function deleteExam(id) {
 }
 
 export async function saveQuestion(question) {
+  const qType = ['mcq', 'tf', 'tf4', 'short', 'writing', 'essay'].includes(question.type) ? question.type : 'mcq';
+  if (qType === 'writing' && question.subject_id !== 'anh') {
+    throw new Error('Dạng câu hỏi Writing (viết lại câu) chỉ hỗ trợ cho môn Tiếng Anh.');
+  }
   const payload = {
     id: question.id || uid('q'),
     subject_id: question.subject_id,
     topic_id: question.topic_id || null,
     exam_id: question.exam_id || null,
     question_order: Number(question.question_order || 0),
-    type: question.type || 'mcq',
+    type: qType,
     difficulty: question.difficulty || 'medium',
     content: String(question.content).trim(),
-    options: (question.type === 'mcq' || question.type === 'tf4') ? (question.options || []).map((o) => String(o).trim()) : [],
+    options: (qType === 'mcq' || qType === 'tf4') ? (question.options || []).map((o) => String(o).trim()) : [],
     correct_answer: String(question.correct_answer ?? '').trim(),
     explanation: String(question.explanation || '').trim(),
     hint: String(question.hint || '').trim(),
+    audio_url: String(question.audio_url || '').trim(),
+    audio_script: String(question.audio_script || '').trim(),
+    audio_group: String(question.audio_group || '').trim(),
+    audio_max_plays: Math.min(10, Math.max(0, Number(question.audio_max_plays ?? 2))),
+    writing_prompt: String(question.writing_prompt || '').trim(),
+    essay_rubric: qType === 'essay' ? normalizeRubricList(question.essay_rubric) : [],
     is_published: question.is_published !== false,
   };
   if (mode === 'supabase') {
@@ -1661,21 +1765,31 @@ export async function saveQuestion(question) {
 
 export async function bulkSaveQuestions(questionsList) {
   if (!Array.isArray(questionsList) || !questionsList.length) return [];
-  const normalized = questionsList.map((q, i) => ({
-    id: q.id || uid('q'),
-    subject_id: q.subject_id,
-    topic_id: q.topic_id || null,
-    exam_id: q.exam_id || null,
-    question_order: Number(q.question_order || i + 1),
-    type: ['mcq', 'tf', 'tf4', 'short'].includes(q.type) ? q.type : 'mcq',
-    difficulty: ['easy', 'medium', 'hard'].includes(q.difficulty) ? q.difficulty : 'medium',
-    content: String(q.content || '').trim(),
-    options: (q.type === 'mcq' || q.type === 'tf4') ? (q.options || []).map((o) => String(o).trim()) : [],
-    correct_answer: String(q.correct_answer ?? '').trim(),
-    explanation: String(q.explanation || '').trim(),
-    hint: String(q.hint || '').trim(),
-    is_published: q.is_published !== false,
-  })).filter((q) => q.content);
+  const normalized = questionsList.map((q, i) => {
+    const t = ['mcq', 'tf', 'tf4', 'short', 'writing', 'essay'].includes(q.type) ? q.type : 'mcq';
+    const safeType = (t === 'writing' && q.subject_id !== 'anh') ? 'short' : t;
+    return {
+      id: q.id || uid('q'),
+      subject_id: q.subject_id,
+      topic_id: q.topic_id || null,
+      exam_id: q.exam_id || null,
+      question_order: Number(q.question_order || i + 1),
+      type: safeType,
+      difficulty: ['easy', 'medium', 'hard'].includes(q.difficulty) ? q.difficulty : 'medium',
+      content: String(q.content || '').trim(),
+      options: (safeType === 'mcq' || safeType === 'tf4') ? (q.options || []).map((o) => String(o).trim()) : [],
+      correct_answer: String(q.correct_answer ?? '').trim(),
+      explanation: String(q.explanation || '').trim(),
+      hint: String(q.hint || '').trim(),
+      audio_url: String(q.audio_url || '').trim(),
+      audio_script: String(q.audio_script || '').trim(),
+      audio_group: String(q.audio_group || '').trim(),
+      audio_max_plays: Math.min(10, Math.max(0, Number(q.audio_max_plays ?? 2))),
+      writing_prompt: String(q.writing_prompt || '').trim(),
+      essay_rubric: safeType === 'essay' ? normalizeRubricList(q.essay_rubric) : [],
+      is_published: q.is_published !== false,
+    };
+  }).filter((q) => q.content);
 
   if (mode === 'supabase') {
     const { data, error } = await supabaseClient.from('questions').upsert(normalized).select('*');

@@ -1,15 +1,18 @@
 import { syncSnowCanvas } from './components/atmosphere.js';
+import { initCommandPalette } from './components/command-palette.js';
 import { hydrateLatexFloats, initGlobalInteractions, syncFloatingLatex } from './components/interactions.js';
 import { bindShellEvents, renderShell } from './components/layout.js';
 import { renderPomodoro } from './components/pomodoro.js';
 import * as db from './db.js';
 import {
+  consumePendingRoute,
   initTheme,
   navigate,
   onStateRender,
   parseHashRoute,
   refreshData,
   restoreActiveExam,
+  savePendingRoute,
   state,
 } from './store.js';
 import { bindAdminEvents, renderAdminView } from './views/admin.js';
@@ -19,6 +22,7 @@ import { bindExamEvents, cleanupExamRoom, renderExamView } from './views/exam.js
 import { bindExamSystemEvents, renderExamSystemView } from './views/exam-system.js';
 import { bindFlashcardsEvents, cleanupFlashcards, renderFlashcardsView } from './views/flashcards.js';
 import { bindLeaderboardEvents, renderLeaderboardView } from './views/leaderboard.js';
+import { bindOutlineEvents, renderOutlineView } from './views/outline.js';
 import { bindPracticeEvents, renderPracticeView } from './views/practice.js';
 import { bindProgressEvents, renderProgressView } from './views/progress.js';
 import { bindRankedEvents, renderRankedView } from './views/ranked.js';
@@ -63,6 +67,10 @@ function renderApp() {
     case 'exam-system':
       viewHtml = renderExamSystemView();
       bindFn = bindExamSystemEvents;
+      break;
+    case 'outline':
+      viewHtml = renderOutlineView();
+      bindFn = bindOutlineEvents;
       break;
     case 'exam':
       viewHtml = renderExamView();
@@ -110,6 +118,7 @@ function renderApp() {
 async function bootstrap() {
   initTheme();
   initGlobalInteractions();
+  initCommandPalette();
   onStateRender(renderApp);
 
   const { mode } = await db.initDatabase();
@@ -141,11 +150,12 @@ async function bootstrap() {
   window.addEventListener('hashchange', () => {
     parseHashRoute();
     if (!state.user && state.route !== 'auth') {
+      savePendingRoute(window.location.hash);
       navigate('auth');
       return;
     }
     if (state.user && state.route === 'auth') {
-      navigate('dashboard');
+      navigate(consumePendingRoute() || 'dashboard');
       return;
     }
     renderApp();
@@ -154,9 +164,17 @@ async function bootstrap() {
 
   parseHashRoute();
   if (!state.user) {
+    if (state.route && state.route !== 'auth') {
+      savePendingRoute(window.location.hash);
+    }
     state.route = 'auth';
-  } else if (state.route === 'auth') {
-    state.route = 'dashboard';
+  } else {
+    const pending = consumePendingRoute();
+    if (pending && (!state.route || state.route === 'auth' || state.route === 'dashboard')) {
+      navigate(pending);
+    } else if (state.route === 'auth') {
+      state.route = 'dashboard';
+    }
   }
 
   // Re-render only if math placeholders rendered before deferred KaTeX finished loading

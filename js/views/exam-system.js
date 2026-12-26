@@ -1,8 +1,11 @@
+import { openExamLauncherModal } from '../components/exam-launcher.js';
 import { icon } from '../icons.js';
 import { escapeHtml } from '../math.js';
 import { getSubjectById, navigate, state, triggerRender } from '../store.js';
 import { showToast } from '../toast.js';
 import {
+  buildDeepLinkUrl,
+  copyTextToClipboard,
   difficultyLabel,
   EXAM_TERMS,
   examTermInfo,
@@ -297,6 +300,17 @@ export function renderExamSystemView() {
                             ${icon('lightbulb', 16)}
                           </button>
                         </div>
+                        <div class="exam-quick-links">
+                          <button type="button" class="exam-mini-btn" data-es-outline="${escapeHtml(exam.id)}" title="Xem đề cương, tóm tắt & xuất PDF">
+                            ${icon('fileText', 13)} Đề cương
+                          </button>
+                          <button type="button" class="exam-mini-btn" data-es-launcher="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''} title="Chọn phần thi & thời gian">
+                            ${icon('sliders', 13)} Chọn phần
+                          </button>
+                          <button type="button" class="exam-mini-btn" data-es-share="${escapeHtml(exam.id)}" title="Sao chép link chia sẻ">
+                            ${icon('share', 13)} Chia sẻ
+                          </button>
+                        </div>
                       </div>
                     `;
                   }).join('')}
@@ -412,5 +426,18 @@ export function bindExamSystemEvents() {
   });
   document.querySelectorAll('[data-es-practice]').forEach((btn) => {
     btn.addEventListener('click', () => launchExam(btn.dataset.esPractice, true));
+  });
+  document.querySelectorAll('[data-es-outline]').forEach((btn) => {
+    btn.addEventListener('click', () => navigate(`outline/${encodeURIComponent(btn.dataset.esOutline)}`));
+  });
+  document.querySelectorAll('[data-es-launcher]').forEach((btn) => {
+    btn.addEventListener('click', () => openExamLauncherModal(btn.dataset.esLauncher));
+  });
+  document.querySelectorAll('[data-es-share]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const url = buildDeepLinkUrl(`outline/${encodeURIComponent(btn.dataset.esShare)}`);
+      const ok = await copyTextToClipboard(url);
+      showToast(ok ? 'Đã sao chép link chia sẻ đề thi!' : url, ok ? 'success' : 'info');
+    });
   });
 }

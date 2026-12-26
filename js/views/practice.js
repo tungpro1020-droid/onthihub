@@ -1,8 +1,11 @@
+import { openExamLauncherModal } from '../components/exam-launcher.js';
 import { icon } from '../icons.js';
 import { escapeHtml } from '../math.js';
-import { getSubjectById, state, triggerRender } from '../store.js';
+import { getSubjectById, navigate, state, triggerRender } from '../store.js';
 import { showToast } from '../toast.js';
 import {
+  buildDeepLinkUrl,
+  copyTextToClipboard,
   difficultyLabel,
   examTermInfo,
   keywordMatchesQuery,
@@ -191,6 +194,17 @@ export function renderPracticeView() {
                   </button>
                   <button class="btn btn-secondary" title="Luyện tập xem giải ngay" data-practice-exam="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''}>
                     ${icon('lightbulb', 16)}
+                  </button>
+                </div>
+                <div class="exam-quick-links">
+                  <button type="button" class="exam-mini-btn" data-pr-outline="${escapeHtml(exam.id)}" title="Xem đề cương, tóm tắt & xuất PDF">
+                    ${icon('fileText', 13)} Đề cương
+                  </button>
+                  <button type="button" class="exam-mini-btn" data-pr-launcher="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''} title="Chọn phần thi & thời gian">
+                    ${icon('sliders', 13)} Chọn phần
+                  </button>
+                  <button type="button" class="exam-mini-btn" data-pr-share="${escapeHtml(exam.id)}" title="Sao chép link chia sẻ">
+                    ${icon('share', 13)} Chia sẻ
                   </button>
                 </div>
               </div>
@@ -383,6 +397,19 @@ export function bindPracticeEvents() {
   });
   document.querySelectorAll('[data-practice-exam]').forEach((btn) => {
     btn.addEventListener('click', () => launchExam(btn.dataset.practiceExam, true));
+  });
+  document.querySelectorAll('[data-pr-outline]').forEach((btn) => {
+    btn.addEventListener('click', () => navigate(`outline/${encodeURIComponent(btn.dataset.prOutline)}`));
+  });
+  document.querySelectorAll('[data-pr-launcher]').forEach((btn) => {
+    btn.addEventListener('click', () => openExamLauncherModal(btn.dataset.prLauncher));
+  });
+  document.querySelectorAll('[data-pr-share]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const url = buildDeepLinkUrl(`outline/${encodeURIComponent(btn.dataset.prShare)}`);
+      const ok = await copyTextToClipboard(url);
+      showToast(ok ? 'Đã sao chép link chia sẻ đề thi!' : url, ok ? 'success' : 'info');
+    });
   });
 
   document.getElementById('practice-bookmarks-btn')?.addEventListener('click', () => {

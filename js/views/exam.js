@@ -15,10 +15,12 @@ import {
 } from '../store.js';
 import { confirmDialog, showToast } from '../toast.js';
 import {
+  countWords,
   formatAnswerText,
   formatDuration,
   getTf4Parts,
   isQuestionAnswered,
+  parseAudioScriptTurns,
   questionTypeLabel,
   difficultyLabel,
   shuffle,
@@ -27,16 +29,89 @@ import {
 const AFK_THRESHOLD_MS = 60000;
 const NO_SHUFFLE_OPT_RE = /(?:^|[^\p{L}\p{N}])(tất cả|cả hai|cả ba|cả bốn|cả\s+[abcd]|không có đáp án|không đáp án nào|đáp án trên|phương án trên|câu trên|ý trên|mệnh đề trên|các ý trên|[abcd]\s*(?:,|và|&)\s*[abcd]\s*(?:đều|đúng|sai|chính xác))(?=[^\p{L}\p{N}]|$)/iu;
 const SHORT_COMBO_OPT_RE = /^(?:cả\s*)?[abcd]\s*(?:,|và|&)\s*[abcd]\s*\.?$/iu;
-const SECTION_META = {
-  mcq: { code: 'Phần I', label: 'Trắc nghiệm A/B/C/D' },
-  tf: { code: 'Phần II', label: 'Đúng / Sai' },
-  short: { code: 'Phần III', label: 'Trả lời ngắn' },
+const SECTION_LABELS = {
+  listening: 'Listening (Nghe hiểu)',
+  mcq: 'Trắc nghiệm A/B/C/D',
+  tf: 'Đúng / Sai',
+  short: 'Trả lời ngắn',
+  writing: 'Writing (Viết lại câu)',
+  essay: 'Tự luận (Chấm theo ý)',
 };
+const ROMAN_NUMS = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+
+function renderEssayBreakdownHtml(rev) {
+  const list = Array.isArray(rev?.essay_breakdown) ? rev.essay_breakdown : [];
+  if (!list.length) return '';
+  const pct = Math.round(Math.max(0, Math.min(1, Number(rev?.score_ratio ?? 0))) * 100);
+  const statusMeta = {
+    met: { text: 'Đạt ý', cls: 'badge-success' },
+    partial: { text: 'Thiếu chi tiết', cls: 'badge-warning' },
+    missing: { text: 'Chưa có', cls: 'badge-danger' },
+  };
+  return `
+    <div class="essay-breakdown-card">
+      <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
+        <span class="text-xs fw-700" style="color:var(--text);">Chấm theo ý (barem server)</span>
+        <span class="badge ${pct >= 70 ? 'badge-success' : pct >= 35 ? 'badge-warning' : 'badge-danger'}">Độ đầy đủ: ${pct}%</span>
+      </div>
+      <div class="progress-track mb-2" style="height:6px;">
+        <div class="progress-fill" style="width:${pct}%;background:${pct >= 70 ? 'var(--success)' : pct >= 35 ? 'var(--warning)' : 'var(--danger)'};"></div>
+      </div>
+      <div class="flex-col gap-2">
+        ${list.map((c) => {
+          const meta = statusMeta[c.status] || statusMeta.missing;
+          const matched = Array.isArray(c.matched_keywords) ? c.matched_keywords : [];
+          const missing = Array.isArray(c.missing_keywords) ? c.missing_keywords : [];
+          return `
+            <div class="essay-crit-row status-${escapeHtml(c.status || 'missing')}">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="fw-600 text-sm">${escapeHtml(c.label || '')}</span>
+                <div class="flex items-center gap-1">
+                  ${Number(c.weight || 1) !== 1 ? `<span class="text-xs text-muted">×${c.weight}</span>` : ''}
+                  <span class="badge ${meta.cls}">${meta.text}</span>
+                </div>
+              </div>
+              ${(matched.length || missing.length) ? `
+                <div class="essay-kw-row">
+                  ${matched.map((k) => `<span class="essay-kw hit">✓ ${escapeHtml(k)}</span>`).join('')}
+                  ${missing.map((k) => `<span class="essay-kw miss">○ ${escapeHtml(k)}</span>`).join('')}
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function isListeningQuestion(q) {
+  return Boolean(q && ((q.audio_group && String(q.audio_group).trim()) || (q.audio_url && String(q.audio_url).trim()) || (q.audio_script && String(q.audio_script).trim())));
+}
+
+function getQuestionPassageGroup(q) {
+  const tags = Array.isArray(q?.tags) ? q.tags : [];
+  const hit = tags.find((t) => typeof t === 'string' && t.startsWith('grp:'));
+  return hit ? hit.slice(4) : '';
+}
 
 function getQuestionSectionKey(q) {
+  if (isListeningQuestion(q)) return 'listening';
+  if (q?.type === 'writing') return 'writing';
+  if (q?.type === 'essay') return 'essay';
   if (q?.type === 'mcq') return 'mcq';
   if (q?.type === 'tf' || q?.type === 'tf4') return 'tf';
   return 'short';
+}
+
+function getSectionMetaMap(questions) {
+  const present = new Set((questions || []).map(getQuestionSectionKey));
+  const order = ['listening', 'mcq', 'tf', 'short', 'writing', 'essay'].filter((k) => present.has(k));
+  const map = {};
+  order.forEach((k, i) => {
+    map[k] = { code: `Phần ${ROMAN_NUMS[i] || i + 1}`, label: SECTION_LABELS[k] };
+  });
+  return map;
 }
 
 function shouldShuffleMcqOptions(q) {
@@ -49,19 +124,58 @@ function shouldShuffleMcqOptions(q) {
 }
 
 function prepareGroupedQuestions(questions, shuffleQuestions = true, shuffleOptions = true) {
-  const mcq = [];
+  const listeningBuckets = new Map();
+  const mcqBlocks = [];
+  const mcqGroupMap = new Map();
   const tf = [];
   const short = [];
+  const writing = [];
+  const essay = [];
+
   for (const q of questions || []) {
     const sec = getQuestionSectionKey(q);
-    if (sec === 'mcq') mcq.push(q);
-    else if (sec === 'tf') tf.push(q);
-    else short.push(q);
+    if (sec === 'listening') {
+      const gk = (q.audio_group || q.audio_url || q.id).trim();
+      if (!listeningBuckets.has(gk)) listeningBuckets.set(gk, []);
+      listeningBuckets.get(gk).push(q);
+    } else if (sec === 'writing') {
+      writing.push(q);
+    } else if (sec === 'essay') {
+      essay.push(q);
+    } else if (sec === 'tf') {
+      tf.push(q);
+    } else if (sec === 'short') {
+      short.push(q);
+    } else {
+      const pg = getQuestionPassageGroup(q);
+      if (pg) {
+        if (!mcqGroupMap.has(pg)) {
+          const arr = [];
+          mcqGroupMap.set(pg, arr);
+          mcqBlocks.push(arr);
+        }
+        mcqGroupMap.get(pg).push(q);
+      } else {
+        mcqBlocks.push([q]);
+      }
+    }
   }
+
+  const orderedListening = [];
+  for (const arr of listeningBuckets.values()) {
+    arr.sort((a, b) => (a.question_order || 0) - (b.question_order || 0));
+    orderedListening.push(...arr);
+  }
+  const orderedMcq = (shuffleQuestions ? shuffle(mcqBlocks) : mcqBlocks).flatMap((blk) =>
+    blk.length > 1 ? [...blk].sort((a, b) => (a.question_order || 0) - (b.question_order || 0)) : blk
+  );
   const ordered = [
-    ...(shuffleQuestions ? shuffle(mcq) : mcq),
+    ...orderedListening,
+    ...orderedMcq,
     ...(shuffleQuestions ? shuffle(tf) : tf),
     ...(shuffleQuestions ? shuffle(short) : short),
+    ...writing.sort((a, b) => (a.question_order || 0) - (b.question_order || 0)),
+    ...essay.sort((a, b) => (a.question_order || 0) - (b.question_order || 0)),
   ];
   const optionMaps = {};
   let shuffledAnyOptions = false;
@@ -77,7 +191,7 @@ function prepareGroupedQuestions(questions, shuffleQuestions = true, shuffleOpti
       }
     }
   }
-  const partCount = [mcq.length > 0, tf.length > 0, short.length > 0].filter(Boolean).length;
+  const partCount = new Set(ordered.map(getQuestionSectionKey)).size;
   return { ordered, optionMaps, partCount, shuffledAnyOptions };
 }
 
@@ -118,6 +232,183 @@ let isRevealing = false;
 let isSliding = false;
 let slideSwapTimer = null;
 let slideCleanTimer = null;
+let audioPlaybackRate = 0.95;
+let ttsSessionId = 0;
+let ttsPlayingGroup = '';
+let ttsTurnIndex = 0;
+let ttsTotalTurns = 0;
+let isAiGrading = false;
+let aiStatusNote = '';
+
+function cleanupListeningPlayback() {
+  ttsSessionId += 1;
+  ttsPlayingGroup = '';
+  ttsTurnIndex = 0;
+  ttsTotalTurns = 0;
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+  }
+  document.querySelectorAll('.audio-html-el').forEach((el) => {
+    try { el.pause(); } catch { /* ignore */ }
+  });
+}
+
+function getEnglishVoices() {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return { female: null, male: null, fallback: null };
+  const all = window.speechSynthesis.getVoices() || [];
+  const en = all.filter((v) => /^en(-|_)/i.test(v.lang));
+  const female = en.find((v) => /zira|samantha|victoria|karen|aria|jenny|sonia|libby|female|google uk english female|google us english/i.test(v.name)) || en[0] || null;
+  const male = en.find((v) => v !== female && /david|mark|daniel|george|guy|ryan|thomas|male|google uk english male/i.test(v.name)) || en[1] || en[0] || null;
+  return { female, male, fallback: en[0] || all[0] || null };
+}
+
+function updateAudioUiState(groupKey, isPlaying, turnIdx = 0, total = 0, labelText = '') {
+  const playBtn = document.querySelector(`[data-audio-play="${groupKey}"]`);
+  const fill = document.getElementById('audio-progress-fill');
+  const status = document.getElementById('audio-status-text');
+  if (playBtn) {
+    playBtn.classList.toggle('is-playing', isPlaying);
+    playBtn.innerHTML = isPlaying ? `${icon('x', 14)} Dừng nghe` : `${icon('play', 14)} Nghe bài`;
+  }
+  if (fill && total > 0) {
+    fill.style.width = `${isPlaying ? Math.min(100, Math.round(((turnIdx + 1) / total) * 100)) : 0}%`;
+  }
+  if (status) status.textContent = labelText;
+}
+
+function playTtsScript(s, q) {
+  const groupKey = (q.audio_group || q.id).trim();
+  if (ttsPlayingGroup === groupKey) {
+    cleanupListeningPlayback();
+    updateAudioUiState(groupKey, false, 0, ttsTotalTurns, 'Đã dừng phát');
+    return;
+  }
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    showToast('Trình duyệt chưa hỗ trợ giọng đọc tự động (TTS).', 'warning');
+    return;
+  }
+
+  s.audioPlaysUsed = s.audioPlaysUsed || {};
+  const used = Number(s.audioPlaysUsed[groupKey] || 0);
+  const maxPlays = Math.max(0, Number(q.audio_max_plays ?? 2));
+  const limitActive = !s.instantFeedback && !s.submitted && maxPlays > 0;
+  if (limitActive && used >= maxPlays) {
+    showToast(`Bạn đã dùng hết ${maxPlays} lượt nghe trong chế độ thi thật.`, 'warning');
+    return;
+  }
+
+  const turns = parseAudioScriptTurns(q.audio_script);
+  if (!turns.length) {
+    showToast('Chưa có file âm thanh hoặc transcript cho bài nghe này.', 'warning');
+    return;
+  }
+
+  if (limitActive) {
+    s.audioPlaysUsed[groupKey] = used + 1;
+    persistActiveExam();
+    const remainEl = document.getElementById('audio-plays-badge');
+    if (remainEl) {
+      const left = Math.max(0, maxPlays - s.audioPlaysUsed[groupKey]);
+      remainEl.textContent = left > 0 ? `Còn ${left}/${maxPlays} lượt nghe` : `Đã nghe đủ ${maxPlays}/${maxPlays} lượt`;
+    }
+  }
+
+  cleanupListeningPlayback();
+  const mySession = ttsSessionId;
+  ttsPlayingGroup = groupKey;
+  ttsTotalTurns = turns.length;
+  const voices = getEnglishVoices();
+
+  const speakNext = (idx) => {
+    if (mySession !== ttsSessionId) return;
+    if (idx >= turns.length) {
+      ttsPlayingGroup = '';
+      updateAudioUiState(groupKey, false, 0, turns.length, 'Đã phát xong bài nghe');
+      if (limitActive && s.audioPlaysUsed[groupKey] >= maxPlays) {
+        const playBtn = document.querySelector(`[data-audio-play="${groupKey}"]`);
+        if (playBtn) playBtn.disabled = true;
+      }
+      return;
+    }
+    ttsTurnIndex = idx;
+    const t = turns[idx];
+    const utter = new SpeechSynthesisUtterance(t.text);
+    utter.lang = 'en-US';
+    utter.rate = audioPlaybackRate;
+    const chosen = t.gender === 'female' ? voices.female : t.gender === 'male' ? voices.male : (idx % 2 === 0 ? voices.female : voices.male);
+    if (chosen) utter.voice = chosen;
+    utter.pitch = t.gender === 'female' ? 1.06 : t.gender === 'male' ? 0.94 : 1.0;
+
+    updateAudioUiState(
+      groupKey,
+      true,
+      idx,
+      turns.length,
+      `${t.speaker ? `${t.speaker} • ` : ''}Đoạn ${idx + 1}/${turns.length}`
+    );
+
+    utter.onend = () => {
+      if (mySession !== ttsSessionId) return;
+      setTimeout(() => speakNext(idx + 1), 240);
+    };
+    utter.onerror = () => {
+      if (mySession !== ttsSessionId) return;
+      ttsPlayingGroup = '';
+      updateAudioUiState(groupKey, false, 0, turns.length, 'Lỗi phát âm thanh');
+    };
+    window.speechSynthesis.speak(utter);
+  };
+
+  speakNext(0);
+}
+
+function renderAudioPlayerHtml(s, q, isRevealed = false) {
+  if (!isListeningQuestion(q)) return '';
+  const groupKey = (q.audio_group || q.id).trim();
+  const maxPlays = Math.max(0, Number(q.audio_max_plays ?? 2));
+  const used = Number(s?.audioPlaysUsed?.[groupKey] || 0);
+  const limitActive = !s?.instantFeedback && !s?.submitted && maxPlays > 0;
+  const remaining = Math.max(0, maxPlays - used);
+  const isPlayingThis = ttsPlayingGroup === groupKey;
+  const hasRealAudio = Boolean(q.audio_url && String(q.audio_url).trim());
+  const revScript = getRevealForQuestion(s, q)?.audio_script || q.audio_script || '';
+  const disabledPlay = limitActive && remaining <= 0 && !isPlayingThis;
+
+  return `
+    <div class="audio-player-card" id="audio-player-card">
+      <div class="audio-player-head">
+        <span class="audio-player-title">${icon('headphones', 16)} ${hasRealAudio ? 'Bài nghe (Audio)' : 'Bài nghe (Giọng đọc tiếng Anh TTS)'}</span>
+        <span class="badge ${limitActive && remaining <= 0 ? 'badge-danger' : 'badge-info'}" id="audio-plays-badge">
+          ${limitActive ? (remaining > 0 ? `Còn ${remaining}/${maxPlays} lượt nghe` : `Đã nghe đủ ${maxPlays}/${maxPlays} lượt`) : 'Nghe không giới hạn'}
+        </span>
+      </div>
+
+      ${hasRealAudio ? `
+        <audio class="audio-html-el" id="exam-html-audio" controls preload="metadata" src="${escapeHtml(q.audio_url)}" data-audio-group="${escapeHtml(groupKey)}" data-max-plays="${limitActive ? maxPlays : 0}"></audio>
+      ` : `
+        <div class="audio-player-controls">
+          <button type="button" class="audio-play-btn ${isPlayingThis ? 'is-playing' : ''}" data-audio-play="${escapeHtml(groupKey)}" ${disabledPlay ? 'disabled' : ''}>
+            ${isPlayingThis ? `${icon('x', 14)} Dừng nghe` : `${icon('play', 14)} Nghe bài`}
+          </button>
+          <div class="audio-progress-wrap">
+            <div class="audio-progress-bar">
+              <div class="audio-progress-fill" id="audio-progress-fill" style="width:${isPlayingThis && ttsTotalTurns > 0 ? Math.round(((ttsTurnIndex + 1) / ttsTotalTurns) * 100) : 0}%;"></div>
+            </div>
+            <div class="text-xs text-muted" id="audio-status-text">${isPlayingThis ? `Đang phát đoạn ${ttsTurnIndex + 1}/${ttsTotalTurns}` : 'Nhấn "Nghe bài" • Không hiển thị transcript trong lúc thi'}</div>
+          </div>
+          <button type="button" class="audio-speed-btn" id="audio-speed-btn" title="Đổi tốc độ đọc">${audioPlaybackRate}x</button>
+        </div>
+      `}
+
+      ${isRevealed && revScript ? `
+        <details class="transcript-details">
+          <summary>Xem transcript bài nghe</summary>
+          <div class="mt-2 rich-text text-xs" style="color:var(--text-secondary);">${renderRichText(revScript)}</div>
+        </details>
+      ` : ''}
+    </div>
+  `;
+}
 
 function prefersReducedMotion() {
   return document.documentElement.getAttribute('data-motion') === 'off';
@@ -210,6 +501,7 @@ export function cleanupExamRoom() {
   unbindActivityListeners();
   unbindSwipeListeners();
   clearSlideTimers();
+  cleanupListeningPlayback();
   if (keyHandlerBound) {
     document.removeEventListener('keydown', keyHandlerBound);
     keyHandlerBound = null;
@@ -286,6 +578,7 @@ export async function startExamSession({
       shuffleQuestions: Boolean(shuffleQuestions),
       shuffleOptions: Boolean(shuffleOptions),
       answers: {},
+      audioPlaysUsed: {},
       revealed: {},
       revealedData: {},
       flags: [],
@@ -379,7 +672,7 @@ function computeLiveCombo(s) {
 }
 
 function renderRevealNowSlotHtml(s, q, isRevealed, userAns) {
-  if (!s.instantFeedback || isRevealed || q.type === 'short') return '';
+  if (!s.instantFeedback || isRevealed || q.type === 'short' || q.type === 'writing' || q.type === 'essay') return '';
   const hasPick = q.type === 'tf4' ? getTf4Parts(userAns).some(Boolean) : userAns !== undefined;
   if (!hasPick) return '';
   return `
@@ -400,7 +693,8 @@ function renderQuestionCardInner(s) {
   const isCorrect = isRevealed && Boolean(rev.is_correct);
   const flagged = s.flags.includes(q.id);
   const bookmarked = isBookmarked(q.id);
-  const secInfo = SECTION_META[getQuestionSectionKey(q)];
+  const sectionMap = getSectionMetaMap(s.questions);
+  const secInfo = sectionMap[getQuestionSectionKey(q)] || { code: 'Phần I', label: 'Trắc nghiệm' };
   const mcqOrder = q.type === 'mcq' ? getMcqOptionOrder(s, q) : [];
 
   return `
@@ -423,7 +717,8 @@ function renderQuestionCardInner(s) {
           </div>
         </div>
 
-        <div class="text-xs text-muted mb-2 fw-600">${secInfo.code}: ${questionTypeLabel(q.type)}</div>
+        <div class="text-xs text-muted mb-2 fw-600">${secInfo.code}: ${secInfo.label} • ${questionTypeLabel(q.type)}</div>
+        ${renderAudioPlayerHtml(s, q, isRevealed)}
         <div class="question-body rich-text">${renderRichText(q.content)}</div>
 
         ${q.type === 'mcq' ? `
@@ -504,6 +799,53 @@ function renderQuestionCardInner(s) {
               `;
             }).join('')}
           </div>
+        ` : q.type === 'writing' ? `
+          <div class="flex-col gap-2">
+            <textarea class="input writing-textarea" id="short-answer-input" rows="2" spellcheck="false" autocomplete="off"
+              placeholder="Nhập câu viết lại bằng tiếng Anh (hoặc phần điền vào chỗ trống)..." ${isRevealed ? 'disabled' : ''}>${escapeHtml(userAns || '')}</textarea>
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="text-xs text-muted">Chấm tự động kết hợp AI (bỏ qua hoa/thường, dấu câu, dạng viết tắt). Chỉ dành cho Tiếng Anh.</span>
+              ${s.instantFeedback && !isRevealed ? `<button class="btn btn-primary btn-sm" id="check-short-btn">${isAiGrading ? 'Đang chấm...' : 'Kiểm tra & Chấm Writing'}</button>` : ''}
+            </div>
+          </div>
+          ${isRevealed ? `
+            <div class="writing-feedback-box ${isCorrect ? 'ai-ok' : (rev.grade_method === 'ai' ? 'ai-warn' : '')}">
+              <div class="flex items-center gap-2 flex-wrap mb-1">
+                <span class="badge ${rev.grade_method === 'ai' ? 'badge-primary' : 'badge-neutral'}">
+                  ${rev.grade_method === 'ai' ? '✨ Đã chấm bằng AI' : 'Chấm theo đáp án chuẩn'}
+                </span>
+                <span class="fw-700 text-sm ${isCorrect ? 'text-success' : 'text-danger'}">
+                  ${isCorrect ? 'Đúng ngữ pháp & sát nghĩa!' : 'Chưa khớp hoàn toàn'}
+                </span>
+              </div>
+              ${rev.ai_feedback ? `<div class="text-xs" style="color:var(--text);">${escapeHtml(rev.ai_feedback)}</div>` : ''}
+            </div>
+          ` : ''}
+        ` : q.type === 'essay' ? `
+          <div class="flex-col gap-2">
+            ${Array.isArray(q.essay_rubric) && q.essay_rubric.length ? `
+              <div class="essay-hints-box">
+                <div class="text-xs fw-700 text-muted mb-1">Gợi ý các ý cần nêu (${q.essay_rubric.length} ý):</div>
+                <div class="flex gap-1 flex-wrap">
+                  ${q.essay_rubric.map((c) => `<span class="badge badge-neutral">${escapeHtml(c.label || '')}${Number(c.weight || 1) !== 1 ? ` (×${c.weight})` : ''}</span>`).join('')}
+                </div>
+              </div>
+            ` : ''}
+            <textarea class="input essay-textarea" id="short-answer-input" rows="5"
+              placeholder="Trình bày câu trả lời tự luận của bạn theo từng ý rõ ràng..." ${isRevealed ? 'disabled' : ''}>${escapeHtml(userAns || '')}</textarea>
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="text-xs text-muted"><strong id="essay-word-count">${countWords(userAns || '')}</strong> từ • Chấm tự động theo ý phía server (đạt ≥70% barem tính đúng trọn vẹn, thang 10.00).</span>
+              ${s.instantFeedback && !isRevealed ? `<button class="btn btn-primary btn-sm" id="check-short-btn">${isAiGrading ? 'Đang chấm...' : 'Kiểm tra & Chấm theo ý'}</button>` : ''}
+            </div>
+          </div>
+          ${isRevealed ? `
+            ${renderEssayBreakdownHtml(rev)}
+            ${rev.ai_feedback ? `
+              <div class="writing-feedback-box ${isCorrect ? 'ai-ok' : 'ai-warn'} mt-2">
+                <strong>${rev.grade_method === 'ai' ? '✨ Nhận xét AI:' : 'Ghi chú:'}</strong> ${escapeHtml(rev.ai_feedback)}
+              </div>
+            ` : ''}
+          ` : ''}
         ` : `
           <div class="flex gap-2 flex-wrap items-center">
             <input type="text" class="input" id="short-answer-input" value="${escapeHtml(userAns || '')}"
@@ -620,6 +962,13 @@ function updateRevealSlotInPlace(s, q) {
 }
 
 function swapQuestionCard(s, direction = 'none', newIdx = null) {
+  const prevQ = s.questions[s.currentIndex];
+  const nextQ = newIdx !== null ? s.questions[newIdx] : prevQ;
+  const prevGrp = (prevQ?.audio_group || '').trim();
+  const nextGrp = (nextQ?.audio_group || '').trim();
+  if (newIdx !== null && (!nextGrp || prevGrp !== nextGrp)) {
+    cleanupListeningPlayback();
+  }
   const card = document.getElementById('exam-question-card');
   if (!card) {
     if (newIdx !== null) s.currentIndex = newIdx;
@@ -682,12 +1031,32 @@ async function revealPracticeQuestion(s, q) {
   try {
     const ans = s.answers[q.id] ?? '';
     const data = await db.checkPracticeAnswer(q.id, ans);
+    if ((q.type === 'writing' || q.type === 'essay') && data?.needs_ai_grade) {
+      isAiGrading = true;
+      const aiRes = await db.gradeWritingWithAi({ mode: 'practice', question_id: q.id, answer: ans });
+      isAiGrading = false;
+      if (aiRes?.ai_configured && aiRes?.grade) {
+        data.grade_method = 'ai';
+        data.ai_feedback = aiRes.grade.feedback || '';
+        const newRatio = Math.max(Number(data.score_ratio || 0), Number(aiRes.grade.score_ratio || 0));
+        data.score_ratio = newRatio;
+        if (aiRes.grade.is_correct) {
+          data.is_correct = true;
+          data.earned_points = data.max_points;
+        } else if (newRatio > 0 && q.type === 'essay') {
+          data.earned_points = Number((Number(data.max_points || 1) * newRatio).toFixed(2));
+        }
+      } else if (!aiRes?.ai_configured && q.type === 'writing') {
+        data.ai_feedback = 'Chế độ chấm AI chưa cấu hình API key (đang chấm theo đáp án chuẩn).';
+      }
+    }
     s.revealedData = s.revealedData || {};
     s.revealedData[q.id] = data;
     s.revealed[q.id] = true;
     persistActiveExam();
     swapQuestionCard(s, 'none');
   } catch (err) {
+    isAiGrading = false;
     showToast(`Không kiểm tra được đáp án: ${err.message}`, 'error');
   } finally {
     isRevealing = false;
@@ -728,6 +1097,8 @@ async function submitExam(skipConfirm = false) {
 
   isSubmitting = true;
   stopExamTimer();
+  cleanupListeningPlayback();
+  aiStatusNote = '';
   const prevTier = getTierByXp(state.user?.xp_season || 0);
   const prevCfRank = getCodeforcesRank(state.user?.elo_rating || 1200, state.user?.rated_attempts_count ?? 0);
 
@@ -755,6 +1126,7 @@ async function submitExam(skipConfirm = false) {
       isInstant: Boolean(res.is_instant),
       anyRecentReveal: Boolean(res.any_recent_reveal),
       answersHiddenCount: Number(res.answers_hidden_count || 0),
+      writingPendingQids: Array.isArray(res.writing_pending_qids) ? res.writing_pending_qids : [],
       challengeRecorded: Boolean(res.challenge_recorded),
       challengeAlreadyScored: Boolean(res.challenge_already_scored),
       xpInfo: res.xp_info || { totalXp: 0, baseXp: 0, comboXp: 0, completionBonus: 0, perfectBonus: 0, reviewBonus: 0, maxCombo: 0, capped: false },
@@ -771,6 +1143,53 @@ async function submitExam(skipConfirm = false) {
     const newCfRank = getCodeforcesRank(state.user?.elo_rating || 1200, state.user?.rated_attempts_count ?? 0);
     const xpGain = s.result.xpInfo.totalXp || 0;
     const eloRes = s.result.eloInfo;
+    if (res.writing_pending_qids?.length > 0) {
+      aiStatusNote = 'Đang kiểm tra khả năng chấm AI nâng cao cho câu tự luận / Writing...';
+      db.gradeWritingWithAi({
+        mode: 'attempt',
+        attempt_id: res.attempt_id,
+        question_ids: res.writing_pending_qids,
+      }).then(async (aiRes) => {
+        if (!state.activeExam || state.activeExam.result?.attempt_id !== res.attempt_id) return;
+        if (!aiRes?.ai_configured) {
+          aiStatusNote = 'Writing & Tự luận đang chấm theo đáp án chuẩn / barem ý phía server (Admin có thể bật AI nâng cao bằng GEMINI_API_KEY hoặc OPENAI_API_KEY trên Supabase).';
+          triggerRender();
+          return;
+        }
+        const upd = aiRes.updated;
+        if (upd) {
+          state.activeExam.result.score = Number(upd.score ?? state.activeExam.result.score);
+          state.activeExam.result.correctCount = Number(upd.correct_count ?? state.activeExam.result.correctCount);
+          state.activeExam.result.wrongCount = Number(upd.wrong_count ?? state.activeExam.result.wrongCount);
+          if (upd.xp_delta > 0 && state.activeExam.result.xpInfo) {
+            state.activeExam.result.xpInfo.totalXp += Number(upd.xp_delta);
+          }
+          const aiMap = upd.ai_reviews || {};
+          for (const [qid, info] of Object.entries(aiMap)) {
+            if (state.activeExam.result.reviews?.[qid]) {
+              state.activeExam.result.reviews[qid].grade_method = 'ai';
+              state.activeExam.result.reviews[qid].ai_feedback = info.feedback || '';
+              if (info.is_correct) {
+                state.activeExam.result.reviews[qid].is_correct = true;
+                state.activeExam.result.reviews[qid].earned_points = state.activeExam.result.reviews[qid].max_points;
+                state.activeExam.result.reviews[qid].score_ratio = 1;
+              }
+            }
+          }
+          persistActiveExam();
+          await refreshData();
+          aiStatusNote = 'AI đã chấm xong phần Writing / Tự luận và cập nhật điểm nếu có thay đổi.';
+          showToast('AI đã hoàn tất rà soát phần tự luận!', 'success', 3800);
+        } else {
+          aiStatusNote = '';
+        }
+        triggerRender();
+      }).catch(() => {
+        aiStatusNote = '';
+        triggerRender();
+      });
+    }
+
     if (res.shield_used) {
       showToast('🛡️ Đã tự động dùng 1 Khiên giữ chuỗi để bảo vệ streak của bạn!', 'info', 5200);
     }
@@ -832,7 +1251,7 @@ export function renderExamView() {
           <div class="fw-700" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:440px;">${escapeHtml(s.title)}</div>
           <div class="flex items-center gap-2 text-xs text-muted flex-wrap">
             <span id="exam-progress-text">Đã trả lời ${answeredCount}/${s.questions.length} câu (${progressPct}%)</span>
-            ${s.shuffled ? `<span class="badge badge-neutral" style="padding:1px 7px;font-size:10.5px;">${icon('shuffle', 11)} Đã trộn 3 phần</span>` : ''}
+            ${s.shuffled ? `<span class="badge badge-neutral" style="padding:1px 7px;font-size:10.5px;">${icon('shuffle', 11)} Đã trộn theo phần</span>` : ''}
             ${s.instantFeedback ? `<span class="badge badge-info" style="padding:1px 7px;font-size:10.5px;">Xem giải ngay (không tính BXH)</span>` : ''}
             <span id="exam-combo-slot">${liveCombo >= 2 ? `<span class="combo-pill">🔥 Combo x${liveCombo}</span>` : ''}</span>
           </div>
@@ -997,6 +1416,12 @@ function renderExamResults(s) {
       </div>
     ` : ''}
 
+    ${aiStatusNote ? `
+      <div class="card-soft mb-3" style="background:var(--info-soft);border:1px solid color-mix(in srgb, var(--info) 30%, var(--border));color:var(--info-text);font-size:13px;">
+        ✨ ${escapeHtml(aiStatusNote)}
+      </div>
+    ` : ''}
+
     <div class="flex-col gap-3">
       ${filteredList.map((q) => {
         const idx = s.questions.findIndex((x) => x.id === q.id);
@@ -1005,16 +1430,19 @@ function renderExamResults(s) {
         const ok = Boolean(rev.is_correct);
         const isHidden = Boolean(rev.answers_hidden);
         const isPartialTf4 = q.type === 'tf4' && !ok && Number(rev.correct_subs || 0) > 0;
+        const isPartialEssay = q.type === 'essay' && !ok && Number(rev.score_ratio || 0) > 0;
         const topic = getTopicById(q.topic_id);
-        const badgeCls = ok ? 'badge-success' : isHidden ? 'badge-neutral' : isPartialTf4 ? 'badge-warning' : 'badge-danger';
+        const badgeCls = ok ? 'badge-success' : isHidden ? 'badge-neutral' : (isPartialTf4 || isPartialEssay) ? 'badge-warning' : 'badge-danger';
         const badgeText = ok
-          ? `Câu ${idx + 1}: Đúng`
+          ? `Câu ${idx + 1}: ${q.type === 'essay' ? `Đạt (${Math.round(Number(rev.score_ratio ?? 1) * 100)}%)` : 'Đúng'}`
           : isHidden
             ? `Câu ${idx + 1}: Bỏ trống (đã ẩn đáp án)`
             : isPartialTf4
               ? `Câu ${idx + 1}: Đúng ${rev.correct_subs}/4 ý (+${Number(rev.earned_points || 0).toFixed(2).replace(/\.?0+$/, '')}đ)`
-              : `Câu ${idx + 1}: Sai`;
-        const borderColor = ok ? 'var(--success)' : isHidden ? 'var(--border-strong)' : isPartialTf4 ? 'var(--warning)' : 'var(--danger)';
+              : isPartialEssay
+                ? `Câu ${idx + 1}: Đạt ${Math.round(Number(rev.score_ratio || 0) * 100)}% (+${Number(rev.earned_points || 0).toFixed(2).replace(/\.?0+$/, '')}đ)`
+                : `Câu ${idx + 1}: Sai`;
+        const borderColor = ok ? 'var(--success)' : isHidden ? 'var(--border-strong)' : (isPartialTf4 || isPartialEssay) ? 'var(--warning)' : 'var(--danger)';
         return `
           <div class="card" style="border-left:4px solid ${borderColor};">
             <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
@@ -1034,6 +1462,18 @@ function renderExamResults(s) {
                 <div class="rich-text fw-600 ${isHidden ? 'text-muted' : ''}">${isHidden ? 'Đã ẩn (nộp dưới 50% số câu)' : renderRichText(formatAnswerForSession(s, q, rev.correct_answer))}</div>
               </div>
             </div>
+            ${!isHidden && q.type === 'essay' ? renderEssayBreakdownHtml(rev) : ''}
+            ${!isHidden && rev.ai_feedback ? `
+              <div class="writing-feedback-box ${ok ? 'ai-ok' : 'ai-warn'} mb-2">
+                <strong>${rev.grade_method === 'ai' ? '✨ Nhận xét AI:' : 'Ghi chú:'}</strong> ${escapeHtml(rev.ai_feedback)}
+              </div>
+            ` : ''}
+            ${!isHidden && rev.audio_script ? `
+              <details class="transcript-details mb-2">
+                <summary>Xem transcript bài nghe</summary>
+                <div class="mt-2 rich-text text-xs" style="color:var(--text-secondary);">${renderRichText(rev.audio_script)}</div>
+              </details>
+            ` : ''}
             ${!isHidden && rev.explanation ? `
               <div class="card-soft">
                 <div class="text-xs fw-700 text-primary mb-1">Lời giải chi tiết</div>
@@ -1061,6 +1501,38 @@ function bindQuestionCardEvents(s) {
   document.getElementById('prev-q-btn')?.addEventListener('click', () => goIndex(s, s.currentIndex - 1));
   document.getElementById('next-q-btn')?.addEventListener('click', () => goIndex(s, s.currentIndex + 1));
   document.getElementById('finish-exam-btn')?.addEventListener('click', () => submitExam(false));
+
+  // Listening player controls (TTS & HTML5 Audio)
+  card.querySelector('[data-audio-play]')?.addEventListener('click', () => playTtsScript(s, q));
+  card.querySelector('#audio-speed-btn')?.addEventListener('click', (e) => {
+    const speeds = [0.85, 0.95, 1.1];
+    const nextIdx = (speeds.indexOf(audioPlaybackRate) + 1) % speeds.length;
+    audioPlaybackRate = speeds[nextIdx];
+    e.currentTarget.textContent = `${audioPlaybackRate}x`;
+  });
+  const htmlAudio = card.querySelector('#exam-html-audio');
+  if (htmlAudio) {
+    const groupKey = htmlAudio.dataset.audioGroup || q.id;
+    const maxP = Number(htmlAudio.dataset.maxPlays || 0);
+    htmlAudio.addEventListener('play', () => {
+      if (maxP > 0 && htmlAudio.currentTime < 1.0) {
+        s.audioPlaysUsed = s.audioPlaysUsed || {};
+        const used = Number(s.audioPlaysUsed[groupKey] || 0);
+        if (used >= maxP) {
+          htmlAudio.pause();
+          showToast(`Bạn đã dùng hết ${maxP} lượt nghe trong chế độ thi thật.`, 'warning');
+          return;
+        }
+        s.audioPlaysUsed[groupKey] = used + 1;
+        persistActiveExam();
+        const badge = document.getElementById('audio-plays-badge');
+        if (badge) {
+          const left = Math.max(0, maxP - s.audioPlaysUsed[groupKey]);
+          badge.textContent = left > 0 ? `Còn ${left}/${maxP} lượt nghe` : `Đã nghe đủ ${maxP}/${maxP} lượt`;
+        }
+      }
+    });
+  }
 
   document.getElementById('flag-q-btn')?.addEventListener('click', () => {
     const idx = s.flags.indexOf(q.id);
@@ -1155,11 +1627,13 @@ function bindQuestionCardEvents(s) {
 
   document.getElementById('short-answer-input')?.addEventListener('input', (e) => {
     s.answers[q.id] = e.target.value;
+    const wc = document.getElementById('essay-word-count');
+    if (wc) wc.textContent = String(countWords(e.target.value));
     persistActiveExam();
     updateProgressAndPaletteInPlace(s);
   });
   document.getElementById('short-answer-input')?.addEventListener('keydown', async (e) => {
-    if (e.key === 'Enter' && s.instantFeedback && !s.revealed[q.id]) {
+    if (e.key === 'Enter' && q.type !== 'writing' && q.type !== 'essay' && s.instantFeedback && !s.revealed[q.id]) {
       await revealPracticeQuestion(s, q);
     }
   });

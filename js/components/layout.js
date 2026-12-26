@@ -20,12 +20,14 @@ import {
 } from '../store.js';
 import { confirmDialog, openModal, showToast } from '../toast.js';
 import { getEffectiveStreak, getInitials } from '../utils.js';
+import { openCommandPalette } from './command-palette.js';
 import { getPomodoroLabel, isPomodoroRunning, togglePomodoroPanel } from './pomodoro.js';
 
 const ROUTE_TITLES = {
   dashboard: 'Tổng quan ôn thi',
   practice: 'Luyện đề & Giải theo dạng',
   'exam-system': 'Hệ thống đề thi',
+  outline: 'Đề cương đề thi',
   exam: 'Phòng thi trực tuyến',
   wrong: 'Sổ tay câu sai',
   flashcards: 'Flashcard ghi nhớ',
@@ -40,7 +42,7 @@ export function renderShell(innerHtml, animateEnter = true) {
   const wrongCount = getDueWrongCount();
   const dueCards = getDueFlashcardsCount();
   const isAdmin = user?.role === 'admin';
-  const activeRoute = state.route === 'exam' ? 'practice' : state.route;
+  const activeRoute = state.route === 'exam' ? 'practice' : (state.route === 'outline' ? 'exam-system' : state.route);
   const title = ROUTE_TITLES[state.route] || 'ÔnThiHub';
   const tier = getTierByXp(user?.xp_season || 0);
 
@@ -116,6 +118,11 @@ export function renderShell(innerHtml, animateEnter = true) {
           </div>
 
           <div class="topbar-right">
+            <button type="button" class="cmdk-trigger-btn" id="topbar-cmdk-btn" title="Tìm nhanh đề thi & chức năng (Ctrl+K)" aria-label="Tìm nhanh">
+              ${icon('search', 15)}
+              <span class="hide-mobile">Tìm nhanh</span>
+              <kbd class="cmdk-kbd hide-mobile">Ctrl K</kbd>
+            </button>
             ${renderSeasonPicker('topbar')}
             <button class="pomodoro-pill ${isPomodoroRunning() ? 'running' : ''}" id="topbar-pomo-pill" title="Bật đồng hồ tập trung Pomodoro">
               ${icon('timer', 15)}
@@ -170,6 +177,7 @@ export function bindShellEvents() {
 
   document.getElementById('theme-toggle-btn')?.addEventListener('click', toggleTheme);
   document.getElementById('topbar-pomo-pill')?.addEventListener('click', togglePomodoroPanel);
+  document.getElementById('topbar-cmdk-btn')?.addEventListener('click', openCommandPalette);
 
   document.getElementById('logout-btn')?.addEventListener('click', async () => {
     const ok = await confirmDialog({

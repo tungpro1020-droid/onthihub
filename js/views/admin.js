@@ -10,6 +10,7 @@ import {
   examTermInfo,
   getTf4Parts,
   normalizeKeywordsList,
+  normalizeRubricList,
   parseQuickTextQuestions,
   questionTypeLabel,
   uid,
@@ -101,6 +102,10 @@ function openExamModal(existing = null) {
           <label class="field-label">Từ khóa tìm kiếm (cách nhau bằng dấu phẩy)</label>
           <textarea class="textarea" name="keywords" style="min-height:64px;" placeholder="Ví dụ: sinh 11, cuối kì 1, CKI, Chuyên LQD, chu kì tim, quang hợp...">${escapeHtml(Array.isArray(existing?.keywords) ? existing.keywords.join(', ') : '')}</textarea>
         </div>
+        <div class="field">
+          <label class="field-label">Tóm tắt trọng tâm Đề cương (hỗ trợ Markdown <code># ## - **đậm**</code> &amp; LaTeX <code>$...$</code>)</label>
+          <textarea class="textarea" name="summary_md" style="min-height:110px;" placeholder="## Kiến thức trọng tâm&#10;- Công thức ...&#10;- Lưu ý ...">${escapeHtml(existing?.summary_md || '')}</textarea>
+        </div>
         <label class="flex items-center gap-2 text-sm" style="cursor:pointer;">
           <input type="checkbox" name="is_published" ${existing?.is_published === false ? '' : 'checked'} />
           <span>Công khai đề thi cho học sinh làm bài</span>
@@ -130,6 +135,7 @@ function openExamModal(existing = null) {
             school: form.school?.value || '',
             school_short: form.school_short?.value || '',
             description: form.description.value,
+            summary_md: form.summary_md?.value || '',
             keywords: normalizeKeywordsList(form.keywords.value),
             is_published: form.is_published.checked,
           });
@@ -189,6 +195,8 @@ function openQuestionModal(existing = null) {
                 <option value="tf4" ${defaultType === 'tf4' ? 'selected' : ''}>Đúng / Sai (4 ý a–d)</option>
                 <option value="tf" ${defaultType === 'tf' ? 'selected' : ''}>Đúng / Sai (1 ý)</option>
                 <option value="short" ${defaultType === 'short' ? 'selected' : ''}>Trả lời ngắn</option>
+                <option value="writing" ${defaultType === 'writing' ? 'selected' : ''}>Writing — Viết lại câu (Chỉ Tiếng Anh)</option>
+                <option value="essay" ${defaultType === 'essay' ? 'selected' : ''}>Tự luận — Chấm theo ý (Mọi môn)</option>
               </select>
             </div>
             <div class="field">
@@ -207,6 +215,29 @@ function openQuestionModal(existing = null) {
           </div>
 
           <div id="qm-options-area"></div>
+
+          <details id="qm-audio-wrap" class="card-soft" style="display:${defaultSub === 'anh' ? 'block' : 'none'};">
+            <summary class="fw-700 text-xs text-info" style="cursor:pointer;">Listening Audio (chỉ môn Tiếng Anh — tùy chọn)</summary>
+            <div class="flex-col gap-2 mt-2">
+              <div class="grid grid-2">
+                <div class="field">
+                  <label class="field-label">URL file audio (.mp3/.wav)</label>
+                  <input class="input" name="audio_url" value="${escapeHtml(existing?.audio_url || '')}" placeholder="https://... hoặc để trống dùng TTS" />
+                </div>
+                <div class="field">
+                  <label class="field-label">Nhóm Listening / Số lần nghe</label>
+                  <div class="flex gap-2">
+                    <input class="input" name="audio_group" value="${escapeHtml(existing?.audio_group || '')}" placeholder="vd: listen-mock-1" />
+                    <input class="input" type="number" name="audio_max_plays" min="0" max="10" value="${existing?.audio_max_plays ?? 2}" style="width:74px;" title="0 = không giới hạn" />
+                  </div>
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label">Transcript bài nghe (dùng cho TTS &amp; hiện sau khi nộp bài)</label>
+                <textarea class="textarea" name="audio_script" style="min-height:76px;" placeholder="Woman: ...&#10;Man: ...">${escapeHtml(existing?.audio_script || '')}</textarea>
+              </div>
+            </div>
+          </details>
 
           <div class="field">
             <label class="field-label">Gợi ý (tùy chọn)</label>
@@ -247,6 +278,15 @@ function openQuestionModal(existing = null) {
 
       let curOpts = [...defaultOpts];
       let curCorrect = existing?.correct_answer ?? (defaultType === 'mcq' ? '0' : defaultType === 'tf' ? 'true' : '');
+      let curRubric = Array.isArray(existing?.essay_rubric) && existing.essay_rubric.length
+        ? existing.essay_rubric.map((r, i) => ({
+            id: r.id || `c${i + 1}`,
+            label: r.label || '',
+            keywords: Array.isArray(r.keywords) ? r.keywords.join(', ') : String(r.keywords || ''),
+            min_hits: Number(r.min_hits) || 1,
+            weight: Number(r.weight) || 1,
+          }))
+        : [{ id: 'c1', label: '', keywords: '', min_hits: 1, weight: 1 }];
 
       const renderTypeInputs = () => {
         const t = typeSel.value;
@@ -323,6 +363,73 @@ function openQuestionModal(existing = null) {
             curCorrect = e.target.value;
             updatePreview();
           });
+        } else if (t === 'writing') {
+          optArea.innerHTML = `
+            <div class="field">
+              <label class="field-label">Các câu viết lại đúng được chấp nhận (cách nhau bằng dấu <code>|</code>)</label>
+              <textarea class="textarea" id="qm-writing-ans" style="min-height:84px;" placeholder="She hasn't had a health check-up for three years.|She has not had any health check-up for three years.">${escapeHtml(curCorrect || '')}</textarea>
+              <div class="text-xs text-muted mt-1">Hệ thống tự chấm bỏ qua hoa/thường, dấu câu, viết tắt và gọi AI rà soát nếu có API key.</div>
+            </div>
+          `;
+          optArea.querySelector('#qm-writing-ans')?.addEventListener('input', (e) => {
+            curCorrect = e.target.value;
+            updatePreview();
+          });
+        } else if (t === 'essay') {
+          optArea.innerHTML = `
+            <div class="flex-col gap-3">
+              <div class="field">
+                <label class="field-label">Đáp án tham khảo / bài mẫu</label>
+                <textarea class="textarea" id="qm-essay-model" style="min-height:76px;" placeholder="Nhập đáp án mẫu ngắn gọn để học sinh đối chiếu sau khi nộp...">${escapeHtml(curCorrect || '')}</textarea>
+              </div>
+              <div class="card-soft" style="padding:12px;">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="field-label" style="margin:0;">Barem chấm theo ý (${curRubric.length} tiêu chí)</span>
+                  <button type="button" class="btn btn-soft btn-sm" id="qm-add-rubric-btn">${icon('plus', 13)} Thêm ý</button>
+                </div>
+                <div class="flex-col gap-2" id="qm-rubric-rows">
+                  ${curRubric.map((r, i) => `
+                    <div class="essay-admin-row" data-ridx="${i}">
+                      <div class="flex gap-2 items-center">
+                        <input class="input" data-rfield="label" value="${escapeHtml(r.label)}" placeholder="Tên ý ${i + 1} (vd: Nêu khái niệm quang hợp)" style="flex:1;" />
+                        <input class="input" type="number" step="0.5" min="0.5" max="10" data-rfield="weight" value="${r.weight}" title="Trọng số điểm" style="width:74px;" />
+                        <input class="input" type="number" min="1" max="10" data-rfield="min_hits" value="${r.min_hits}" title="Số từ khóa tối thiểu" style="width:66px;" />
+                        ${curRubric.length > 1 ? `<button type="button" class="btn-icon" data-rdel="${i}" title="Xóa ý">${icon('trash', 14)}</button>` : ''}
+                      </div>
+                      <input class="input mt-1" data-rfield="keywords" value="${escapeHtml(r.keywords)}" placeholder="Từ khóa (cách dấu phẩy): quang hợp, chất hữu cơ, ánh sáng..." />
+                    </div>
+                  `).join('')}
+                </div>
+                <div class="text-xs text-muted mt-2">Cột số: <strong>Trọng số</strong> | <strong>Số từ khóa tối thiểu cần khớp</strong>. Hệ thống tự bỏ dấu tiếng Việt &amp; hoa/thường khi đối chiếu.</div>
+              </div>
+            </div>
+          `;
+          optArea.querySelector('#qm-essay-model')?.addEventListener('input', (e) => {
+            curCorrect = e.target.value;
+            updatePreview();
+          });
+          optArea.querySelector('#qm-add-rubric-btn')?.addEventListener('click', () => {
+            curRubric.push({ id: `c${curRubric.length + 1}`, label: '', keywords: '', min_hits: 1, weight: 1 });
+            renderTypeInputs();
+            updatePreview();
+          });
+          optArea.querySelectorAll('[data-rdel]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              curRubric.splice(Number(btn.dataset.rdel), 1);
+              renderTypeInputs();
+              updatePreview();
+            });
+          });
+          optArea.querySelectorAll('.essay-admin-row [data-rfield]').forEach((inp) => {
+            inp.addEventListener('input', () => {
+              const idx = Number(inp.closest('.essay-admin-row')?.dataset.ridx);
+              const f = inp.dataset.rfield;
+              if (curRubric[idx]) {
+                curRubric[idx][f] = (f === 'weight' || f === 'min_hits') ? Number(inp.value) || 1 : inp.value;
+              }
+              updatePreview();
+            });
+          });
         } else {
           optArea.innerHTML = `
             <div class="field">
@@ -382,8 +489,22 @@ function openQuestionModal(existing = null) {
       subSel.addEventListener('change', () => {
         const topics = state.topics.filter((t) => t.subject_id === subSel.value);
         topicSel.innerHTML = `<option value="">— Không gắn —</option>` + topics.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join('');
+        const audioWrap = root.querySelector('#qm-audio-wrap');
+        if (audioWrap) audioWrap.style.display = subSel.value === 'anh' ? 'block' : 'none';
+        if (subSel.value !== 'anh' && typeSel.value === 'writing') {
+          typeSel.value = 'short';
+          curCorrect = '';
+          renderTypeInputs();
+          updatePreview();
+          showToast('Dạng Writing chỉ dành cho môn Tiếng Anh — đã chuyển về Trả lời ngắn.', 'info');
+        }
       });
       typeSel.addEventListener('change', () => {
+        if (typeSel.value === 'writing' && subSel.value !== 'anh') {
+          typeSel.value = 'short';
+          showToast('Dạng Writing (viết lại câu) chỉ hỗ trợ cho môn Tiếng Anh!', 'warning');
+          return;
+        }
         curCorrect = typeSel.value === 'mcq' ? '0' : typeSel.value === 'tf4' ? 'T,T,T,T' : typeSel.value === 'tf' ? 'true' : '';
         renderTypeInputs();
         updatePreview();
@@ -397,8 +518,11 @@ function openQuestionModal(existing = null) {
       root.querySelector('#save-q-btn')?.addEventListener('click', async () => {
         const content = form.content.value.trim();
         if (!content) return showToast('Vui lòng nhập nội dung câu hỏi.', 'warning');
-        if (typeSel.value === 'short' && !String(curCorrect).trim()) {
-          return showToast('Vui lòng nhập đáp án đúng cho câu trả lời ngắn.', 'warning');
+        if ((typeSel.value === 'short' || typeSel.value === 'writing') && !String(curCorrect).trim()) {
+          return showToast('Vui lòng nhập đáp án đúng / câu mẫu được chấp nhận.', 'warning');
+        }
+        if (typeSel.value === 'writing' && subSel.value !== 'anh') {
+          return showToast('Dạng Writing chỉ hỗ trợ cho môn Tiếng Anh.', 'warning');
         }
         try {
           await db.saveQuestion({
@@ -414,6 +538,11 @@ function openQuestionModal(existing = null) {
             correct_answer: String(curCorrect),
             explanation: form.explanation.value,
             hint: form.hint.value,
+            audio_url: form.audio_url?.value || '',
+            audio_group: form.audio_group?.value || '',
+            audio_max_plays: Number(form.audio_max_plays?.value ?? 2),
+            audio_script: form.audio_script?.value || '',
+            essay_rubric: typeSel.value === 'essay' ? normalizeRubricList(curRubric) : [],
             is_published: true,
           });
           await refreshData();
@@ -598,6 +727,8 @@ export function renderAdminView() {
                   ${topic ? `<span class="badge badge-primary">${escapeHtml(topic.name)}</span>` : ''}
                   <span class="badge ${diff.cls}">${diff.label}</span>
                   <span class="badge badge-info">${q.type.toUpperCase()}</span>
+                  ${q.type === 'essay' && Array.isArray(q.essay_rubric) && q.essay_rubric.length ? `<span class="badge badge-primary">${q.essay_rubric.length} ý rubric</span>` : ''}
+                  ${(q.audio_url || q.audio_script || q.audio_group) ? `<span class="badge badge-success">${icon('headphones', 11)} AUDIO</span>` : ''}
                 </div>
                 <div class="rich-text fw-600 text-sm">${renderRichText(q.content)}</div>
                 ${q.explanation ? `<div class="text-xs text-muted mt-1">Có lời giải: ${escapeHtml(stripToPlainPreview(q.explanation, 90))}</div>` : `<div class="text-xs text-danger mt-1">Chưa có lời giải</div>`}

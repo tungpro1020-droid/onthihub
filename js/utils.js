@@ -148,8 +148,168 @@ export function questionTypeLabel(type) {
     tf: 'Đúng / Sai',
     tf4: 'Đúng / Sai (4 ý a–d)',
     short: 'Trả lời ngắn',
+    writing: 'Writing (Viết lại câu)',
+    essay: 'Tự luận (Chấm theo ý)',
   };
   return map[type] || 'Trắc nghiệm';
+}
+
+export function stripViAccents(str) {
+  return String(str ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd');
+}
+
+export function countWords(text) {
+  const s = String(text ?? '').trim();
+  if (!s) return 0;
+  return s.split(/\s+/).filter(Boolean).length;
+}
+
+export function normalizeRubricList(raw) {
+  const arr = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (let i = 0; i < arr.length; i++) {
+    const item = arr[i];
+    if (!item || typeof item !== 'object') continue;
+    const label = String(item.label ?? '').trim().slice(0, 180);
+    const kwsRaw = Array.isArray(item.keywords)
+      ? item.keywords
+      : String(item.keywords ?? '').split(/[,;\r\n]+/);
+    const keywords = [];
+    const seen = new Set();
+    for (const kw of kwsRaw) {
+      const clean = String(kw ?? '').trim().slice(0, 80);
+      if (!clean) continue;
+      const key = stripViAccents(clean);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      keywords.push(clean);
+      if (keywords.length >= 20) break;
+    }
+    if (!label && !keywords.length) continue;
+    const weight = Math.max(0.1, Math.min(20, Number(item.weight) || 1));
+    const minHits = Math.max(1, Math.min(Math.max(1, keywords.length || 1), Math.round(Number(item.min_hits) || 1)));
+    out.push({
+      id: String(item.id || `c${i + 1}`).trim().slice(0, 40),
+      label: label || `Ý ${i + 1}`,
+      keywords,
+      min_hits: minHits,
+      weight,
+    });
+    if (out.length >= 15) break;
+  }
+  return out;
+}
+
+export function gradeEssayRubricLocal(rubric, answer) {
+  const list = Array.isArray(rubric) ? rubric : [];
+  if (!list.length) {
+    return { isCorrect: false, scoreRatio: 0, matchedCount: 0, totalCriteria: 0, breakdown: [] };
+  }
+  const cleanPunct = (s) => String(s ?? '')
+    .toLowerCase()
+    .replace(/[.,!?;:"'()[\]{}<>/\\|~`@#$%^&*_+=\n\r\t-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const ansLower = cleanPunct(answer);
+  const ansPlain = stripViAccents(ansLower);
+  let sumWeight = 0;
+  let sumEarned = 0;
+  let metCount = 0;
+  const breakdown = [];
+
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i] || {};
+    const kws = Array.isArray(c.keywords) ? c.keywords : [];
+    const weight = Math.max(0.1, Number(c.weight) || 1);
+    const minHits = Math.max(1, Math.min(Math.max(1, kws.length), Number(c.min_hits) || 1));
+    const matched = [];
+    const missing = [];
+
+    for (const kwRaw of kws) {
+      const kwClean = cleanPunct(kwRaw);
+      if (!kwClean) continue;
+      const kwPlain = stripViAccents(kwClean);
+      let hit = false;
+      if (ansLower) {
+        if (kwPlain.length <= 2) {
+          hit = ` ${ansLower} `.includes(` ${kwClean} `) || ` ${ansPlain} `.includes(` ${kwPlain} `);
+        } else {
+          hit = ansLower.includes(kwClean) || ansPlain.includes(kwPlain);
+        }
+      }
+      if (hit) matched.push(String(kwRaw).trim());
+      else missing.push(String(kwRaw).trim());
+    }
+
+    const hits = matched.length;
+    let status = 'missing';
+    let ratio = 0;
+    if (kws.length > 0 && hits >= minHits) {
+      status = 'met';
+      ratio = 1;
+      metCount += 1;
+    } else if (hits > 0) {
+      status = 'partial';
+      ratio = Math.min(0.8, Number((hits / minHits).toFixed(4)));
+    }
+    sumWeight += weight;
+    sumEarned += weight * ratio;
+    breakdown.push({
+      id: c.id || `c${i + 1}`,
+      label: c.label || `Ý ${i + 1}`,
+      status,
+      hits,
+      min_hits: minHits,
+      weight,
+      score_ratio: ratio,
+      matched_keywords: matched,
+      missing_keywords: missing,
+    });
+  }
+
+  const scoreRatio = sumWeight > 0 ? Math.min(1, Math.max(0, Number((sumEarned / sumWeight).toFixed(4)))) : 0;
+  return {
+    isCorrect: scoreRatio >= 0.7,
+    scoreRatio,
+    matchedCount: metCount,
+    totalCriteria: list.length,
+    breakdown,
+  };
+}
+
+export function buildDeepLinkUrl(routePath) {
+  const clean = String(routePath || '').replace(/^#?\/?/, '');
+  return `${window.location.origin}${window.location.pathname}#/${clean}`;
+}
+
+export async function copyTextToClipboard(text) {
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fallback below
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 export const TF4_POINTS = [0, 0.1, 0.25, 0.5, 1.0];
@@ -198,6 +358,23 @@ export function evaluateQuestion(question, userAnswer, useThptWeights = false) {
     };
   }
   const answered = userAnswer !== undefined && userAnswer !== null && String(userAnswer).trim() !== '';
+  if (question.type === 'essay') {
+    const rubric = question.essay_rubric || [];
+    const graded = answered
+      ? gradeEssayRubricLocal(rubric, userAnswer)
+      : { isCorrect: false, scoreRatio: 0, matchedCount: 0, breakdown: gradeEssayRubricLocal(rubric, '').breakdown };
+    return {
+      answered,
+      partialAnswered: answered,
+      isCorrect: graded.isCorrect,
+      correctSubs: graded.matchedCount,
+      tf4Matches: null,
+      earnedPoints: Number((maxPoints * graded.scoreRatio).toFixed(2)),
+      maxPoints,
+      scoreRatio: graded.scoreRatio,
+      essayBreakdown: graded.breakdown,
+    };
+  }
   const isCorrect = answered && checkAnswer(question, userAnswer);
   return {
     answered,
@@ -232,6 +409,41 @@ export function normalizeShortAnswer(val) {
     .replace(/,/g, '.');
 }
 
+export function normalizeWritingAnswer(val) {
+  let v = String(val ?? '').trim().toLowerCase();
+  if (!v) return '';
+  v = v.replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"');
+  v = v.replace(/[\u2013\u2014-]/g, ' ');
+  const rules = [
+    [/\bcannot\b/g, 'can not'],
+    [/\bcan't\b/g, 'can not'],
+    [/\bwon't\b/g, 'will not'],
+    [/\bshan't\b/g, 'shall not'],
+    [/\bhasn't\b/g, 'has not'],
+    [/\bhaven't\b/g, 'have not'],
+    [/\bhadn't\b/g, 'had not'],
+    [/\bisn't\b/g, 'is not'],
+    [/\baren't\b/g, 'are not'],
+    [/\bwasn't\b/g, 'was not'],
+    [/\bweren't\b/g, 'were not'],
+    [/\bdon't\b/g, 'do not'],
+    [/\bdoesn't\b/g, 'does not'],
+    [/\bdidn't\b/g, 'did not'],
+    [/\bwouldn't\b/g, 'would not'],
+    [/\bshouldn't\b/g, 'should not'],
+    [/\bcouldn't\b/g, 'could not'],
+    [/\bmustn't\b/g, 'must not'],
+    [/\bneedn't\b/g, 'need not'],
+    [/\boughtn't\b/g, 'ought not'],
+    [/'m\b/g, ' am'],
+    [/'re\b/g, ' are'],
+    [/'ve\b/g, ' have'],
+    [/'ll\b/g, ' will'],
+  ];
+  for (const [re, rep] of rules) v = v.replace(re, rep);
+  return v.replace(/[.,!?;:"()[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 export function checkAnswer(question, userAnswer) {
   if (userAnswer === undefined || userAnswer === null || String(userAnswer).trim() === '') {
     return false;
@@ -246,6 +458,14 @@ export function checkAnswer(question, userAnswer) {
   }
   if (question.type === 'tf') {
     return String(userAnswer).trim().toLowerCase() === String(question.correct_answer).trim().toLowerCase();
+  }
+  if (question.type === 'writing') {
+    const normA = normalizeWritingAnswer(userAnswer);
+    const accepted = String(question.correct_answer || '')
+      .split('|')
+      .map(normalizeWritingAnswer)
+      .filter(Boolean);
+    return Boolean(normA && accepted.includes(normA));
   }
   // short answer: accept multiple alternatives separated by '|'
   const accepted = String(question.correct_answer || '')
@@ -351,6 +571,30 @@ export function previewSM2Label(prev, quality) {
   if (next.interval_days < 30) return `${next.interval_days} ngày`;
   const months = Math.round(next.interval_days / 30);
   return `${months} tháng`;
+}
+
+export function parseAudioScriptTurns(script) {
+  const lines = String(script || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const turns = [];
+  for (const line of lines) {
+    const m = line.match(/^([A-Za-z][A-Za-z\s.]{0,24}):\s*(.+)$/);
+    if (m) {
+      const speaker = m[1].trim();
+      const lower = speaker.toLowerCase();
+      const gender = /\b(woman|host|mai|girl|female|ms|mrs|announcer)\b/.test(lower)
+        ? 'female'
+        : /\b(man|dr|kinsley|kevin|boy|male|mr|reporter|presenter)\b/.test(lower)
+          ? 'male'
+          : 'neutral';
+      turns.push({ speaker, text: m[2].trim(), gender });
+    } else {
+      turns.push({ speaker: '', text: line, gender: 'neutral' });
+    }
+  }
+  return turns;
 }
 
 export function speakText(text, lang = 'en-US') {
