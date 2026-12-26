@@ -3,7 +3,7 @@ import * as db from '../db.js';
 import { getCodeforcesRank, renderCfHandle } from '../gamification.js';
 import { icon } from '../icons.js';
 import { escapeHtml, renderRichText } from '../math.js';
-import { getQuestionById, getSubjectById, refreshData, state, triggerRender } from '../store.js';
+import { getQuestionById, getSubjectById, navigate, refreshData, state, triggerRender } from '../store.js';
 import { openModal, showToast } from '../toast.js';
 import { downloadFile, formatAnswerText, formatDateTimeVi, formatDuration, getEffectiveStreak, validateNickname } from '../utils.js';
 
@@ -245,6 +245,66 @@ export function renderProgressView() {
     </div>
 
     <div class="card mb-4">
+      <div class="card-header flex-wrap gap-2">
+        <div>
+          <h2 class="section-title">Thời gian tự học theo môn &amp; Chép bài trên lớp</h2>
+          <div class="text-xs text-muted">Tổng hợp từ các hiệp Pomodoro hoàn thành trong Phòng tự học (không tính thời gian nghỉ).</div>
+        </div>
+        <button class="btn btn-soft btn-sm" id="prog-goto-studyroom-btn">${icon('coffee', 14)} Vào Phòng tự học</button>
+      </div>
+      ${(() => {
+        const pomoSessions = state.studySessions.filter((s) => s.kind === 'pomodoro' && Number(s.minutes_spent) > 0);
+        if (!pomoSessions.length) {
+          return `<div class="text-sm text-muted" style="padding:12px 0;">Chưa có phiên tự học Pomodoro nào. Vào <strong>Phòng tự học</strong> để bắt đầu tích lũy giờ học theo môn!</div>`;
+        }
+        const bucketMap = new Map();
+        let totalPomoMins = 0;
+        for (const s of pomoSessions) {
+          const isCopy = s.activity_type === 'copy_notes';
+          const key = isCopy ? '__copy_notes__' : (s.subject_id || '__general__');
+          const mins = Number(s.minutes_spent) || 0;
+          totalPomoMins += mins;
+          if (!bucketMap.has(key)) {
+            const sub = (!isCopy && s.subject_id) ? getSubjectById(s.subject_id) : null;
+            bucketMap.set(key, {
+              key,
+              label: isCopy ? 'Chép bài trên lớp' : (sub?.name || 'Tự học chung'),
+              color: isCopy ? '#D97706' : (sub?.color || '#4F46E5'),
+              minutes: 0,
+              sessions: 0,
+            });
+          }
+          const b = bucketMap.get(key);
+          b.minutes += mins;
+          b.sessions += 1;
+        }
+        const rows = Array.from(bucketMap.values()).sort((a, b) => b.minutes - a.minutes);
+        const maxMins = Math.max(1, ...rows.map((r) => r.minutes));
+        const fmtHm = (m) => m >= 60 ? `${Math.floor(m / 60)}g ${m % 60 > 0 ? `${m % 60}p` : ''}`.trim() : `${m}p`;
+        return `
+          <div class="text-xs text-secondary mb-3">Tổng cộng: <strong>${fmtHm(totalPomoMins)}</strong> • <strong>${pomoSessions.length}</strong> hiệp tập trung</div>
+          <div class="flex-col gap-2">
+            ${rows.map((r) => {
+              const pct = Math.max(4, Math.round((r.minutes / maxMins) * 100));
+              const share = Math.round((r.minutes / Math.max(1, totalPomoMins)) * 100);
+              return `
+                <div class="study-stat-row">
+                  <div class="flex items-center justify-between gap-2 mb-1">
+                    <span class="fw-700 text-sm">${escapeHtml(r.label)}</span>
+                    <span class="text-xs text-muted">${fmtHm(r.minutes)} • ${r.sessions} hiệp (${share}%)</span>
+                  </div>
+                  <div class="progress-track" style="height:8px;">
+                    <div class="progress-fill" style="width:${pct}%;background:${escapeHtml(r.color)};"></div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      })()}
+    </div>
+
+    <div class="card mb-4">
       <div class="card-header">
         <h2 class="section-title">Huy hiệu thành tích (${badges.filter((b) => b.unlocked).length}/${badges.length})</h2>
       </div>
@@ -314,6 +374,8 @@ export function renderProgressView() {
 }
 
 export function bindProgressEvents() {
+  document.getElementById('prog-goto-studyroom-btn')?.addEventListener('click', () => navigate('study-room'));
+
   document.querySelectorAll('[data-prog-chart]').forEach((btn) => {
     btn.addEventListener('click', () => {
       chartTab = btn.dataset.progChart;

@@ -38,6 +38,7 @@ function buildItems(rawQuery) {
     { group: 'Điều hướng', title: 'Hệ thống đề thi', sub: 'Lọc theo khối lớp, kỳ thi, trường', ic: 'layers', keywords: ['he thong de thi', 'kho de', 'exam'], action: () => navigate('exam-system') },
     { group: 'Điều hướng', title: 'Sổ tay câu sai', sub: 'Ôn lại câu từng sai', ic: 'wrong', keywords: ['cau sai', 'so tay', 'wrong'], action: () => navigate('wrong') },
     { group: 'Điều hướng', title: 'Flashcard ghi nhớ', sub: 'Thẻ lật SM-2', ic: 'cards', keywords: ['flashcard', 'the nho', 'tu vung'], action: () => navigate('flashcards') },
+    { group: 'Điều hướng', title: 'Phòng tự học (Pomodoro)', sub: 'Tập trung sâu, chép bài trên lớp & âm nền', ic: 'coffee', keywords: ['phong tu hoc', 'study room', 'pomodoro', 'chep bai', 'tap trung'], action: () => navigate('study-room') },
     { group: 'Điều hướng', title: 'Ranked · Thách đấu', sub: 'Phòng thi đấu trực tuyến', ic: 'swords', keywords: ['ranked', 'thach dau', 'arena'], action: () => navigate('ranked') },
     { group: 'Điều hướng', title: 'Bảng xếp hạng', sub: 'Top XP & Elo mùa giải', ic: 'award', keywords: ['bxh', 'bang xep hang', 'leaderboard', 'elo'], action: () => navigate('leaderboard') },
     { group: 'Điều hướng', title: 'Tiến độ & Lịch sử', sub: 'Biểu đồ XP, Elo, xem lại bài làm', ic: 'chart', keywords: ['tien do', 'lich su', 'progress'], action: () => navigate('progress') },

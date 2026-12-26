@@ -26,6 +26,7 @@ import { bindOutlineEvents, renderOutlineView } from './views/outline.js';
 import { bindPracticeEvents, renderPracticeView } from './views/practice.js';
 import { bindProgressEvents, renderProgressView } from './views/progress.js';
 import { bindRankedEvents, renderRankedView } from './views/ranked.js';
+import { bindStudyRoomEvents, cleanupStudyRoom, isStudyRoomActive, renderStudyRoomView } from './views/study-room.js';
 import { bindWrongBankEvents, renderWrongBankView } from './views/wrong-bank.js';
 
 let lastRenderedRoute = '';
@@ -36,10 +37,11 @@ function renderApp() {
 
   if (state.route !== 'exam') cleanupExamRoom();
   if (state.route !== 'flashcards') cleanupFlashcards();
+  if (state.route !== 'study-room') cleanupStudyRoom();
 
   if (!state.user) {
     lastRenderedRoute = 'auth';
-    document.body.classList.remove('in-exam-room');
+    document.body.classList.remove('in-exam-room', 'in-study-room');
     root.innerHTML = renderAuthView();
     bindAuthEvents();
     renderPomodoro();
@@ -51,6 +53,10 @@ function renderApp() {
   document.body.classList.toggle(
     'in-exam-room',
     Boolean(state.route === 'exam' && state.activeExam && !state.activeExam.submitted),
+  );
+  document.body.classList.toggle(
+    'in-study-room',
+    Boolean(state.route === 'study-room' && isStudyRoomActive()),
   );
 
   const routeChanged = lastRenderedRoute !== state.route;
@@ -83,6 +89,10 @@ function renderApp() {
     case 'flashcards':
       viewHtml = renderFlashcardsView();
       bindFn = bindFlashcardsEvents;
+      break;
+    case 'study-room':
+      viewHtml = renderStudyRoomView();
+      bindFn = bindStudyRoomEvents;
       break;
     case 'ranked':
       viewHtml = renderRankedView();

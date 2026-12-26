@@ -31,6 +31,7 @@ const ROUTE_TITLES = {
   exam: 'Phòng thi trực tuyến',
   wrong: 'Sổ tay câu sai',
   flashcards: 'Flashcard ghi nhớ',
+  'study-room': 'Phòng tự học',
   ranked: 'Ranked · Thách đấu',
   leaderboard: 'Bảng xếp hạng',
   progress: 'Tiến độ & Thành tích',
@@ -74,6 +75,7 @@ export function renderShell(innerHtml, animateEnter = true) {
           ${navItem('exam-system', 'layers', 'Hệ thống đề thi', state.exams.length > 0 ? `<span class="nav-badge primary">${state.exams.filter((e) => e.is_published !== false || isAdmin).length}</span>` : '')}
           ${navItem('wrong', 'wrong', 'Sổ tay câu sai', wrongCount > 0 ? `<span class="nav-badge">${wrongCount}</span>` : '')}
           ${navItem('flashcards', 'cards', 'Flashcard', dueCards > 0 ? `<span class="nav-badge primary">${dueCards}</span>` : '')}
+          ${navItem('study-room', 'coffee', 'Phòng tự học')}
           <a href="#/ranked" class="nav-link nav-link-ranked ${activeRoute === 'ranked' ? 'active' : ''}" data-nav-link>
             ${icon('swords', 19)}
             <span>Ranked · Thách đấu</span>

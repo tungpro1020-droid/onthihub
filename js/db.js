@@ -446,7 +446,7 @@ export async function loadAllData(user) {
 // =====================================================================
 // ATTEMPTS, WRONG ANSWERS, BOOKMARKS, SESSIONS
 // =====================================================================
-export async function recordStudyActivity(user, { kind = 'practice', questions_done = 0, cards_done = 0, minutes_spent = 0 }) {
+export async function recordStudyActivity(user, { kind = 'practice', questions_done = 0, cards_done = 0, minutes_spent = 0, subject_id = null, activity_type = 'study' }) {
   if (!user) return null;
   // In Supabase mode, study sessions & XP are recorded strictly inside server RPCs
   if (mode === 'supabase') {
@@ -475,10 +475,11 @@ export async function recordStudyActivity(user, { kind = 'practice', questions_d
   }
 
   const sKey = currentSeasonKey();
+  const isCopyNotes = activity_type === 'copy_notes';
   const autoXp = kind === 'flashcard'
     ? Math.max(0, Number(cards_done) || 0) * 3
     : kind === 'pomodoro'
-      ? Math.max(10, Math.round((Number(minutes_spent) || 25) * 1.1))
+      ? Math.max(isCopyNotes ? 5 : 10, Math.round((Number(minutes_spent) || 25) * (isCopyNotes ? 0.55 : 1.1)))
       : 0;
   const curSeasonXp = user.season_key === sKey ? Number(user.xp_season || 0) : 0;
   const xpPatch = autoXp > 0
@@ -495,6 +496,8 @@ export async function recordStudyActivity(user, { kind = 'practice', questions_d
     questions_done,
     cards_done,
     minutes_spent: Math.max(0, Math.round(minutes_spent)),
+    subject_id: isCopyNotes ? null : (subject_id || null),
+    activity_type: isCopyNotes ? 'copy_notes' : 'study',
     created_at: new Date().toISOString(),
   });
   const uIdx = db.users.findIndex((u) => u.id === user.id);
@@ -988,25 +991,113 @@ export async function submitExamAttemptServer(user, sessionState, answers = {}) 
   };
 }
 
-export async function startPomodoroSession(minutes) {
-  const m = minutes === 50 ? 50 : 25;
+export async function startPomodoroSession(minutes, opts = {}) {
+  const m = Math.min(90, Math.max(10, Math.round(Number(minutes) || 25)));
+  const activityType = opts.activity_type === 'copy_notes' ? 'copy_notes' : 'study';
+  const subjectId = activityType === 'copy_notes' ? null : (opts.subject_id || null);
   if (mode === 'supabase') {
-    const { data, error } = await supabaseClient.rpc('start_pomodoro_session', { p_minutes: m });
+    const { data, error } = await supabaseClient.rpc('start_pomodoro_session', {
+      p_minutes: m,
+      p_subject_id: subjectId,
+      p_activity_type: activityType,
+    });
     if (error) throw new Error(error.message);
     return data;
   }
-  return { session_id: uid('pomo'), minutes: m, started_at: new Date().toISOString() };
+  return {
+    session_id: uid('pomo'),
+    minutes: m,
+    subject_id: subjectId,
+    activity_type: activityType,
+    started_at: new Date().toISOString(),
+  };
 }
 
-export async function completePomodoroSession(sessionId, minutes) {
+export async function completePomodoroSession(sessionId, minutes, opts = {}) {
   if (mode === 'supabase') {
     const { data, error } = await supabaseClient.rpc('complete_pomodoro_session', { p_session_id: sessionId });
     if (error) throw new Error(error.message);
     return data;
   }
-  const xpRaw = Math.max(10, Math.round((minutes || 25) * 1.1));
-  await recordStudyActivity(await getCurrentUser(), { kind: 'pomodoro', minutes_spent: minutes || 25 });
-  return { xp_awarded: xpRaw, daily_limit_reached: false, capped: false, shield_used: false };
+  const m = Math.min(90, Math.max(10, Math.round(Number(minutes) || 25)));
+  const activityType = opts.activity_type === 'copy_notes' ? 'copy_notes' : 'study';
+  const subjectId = activityType === 'copy_notes' ? null : (opts.subject_id || null);
+  const xpRaw = activityType === 'copy_notes'
+    ? Math.max(5, Math.round(m * 0.55))
+    : Math.max(10, Math.round(m * 1.1));
+  await recordStudyActivity(await getCurrentUser(), {
+    kind: 'pomodoro',
+    minutes_spent: m,
+    subject_id: subjectId,
+    activity_type: activityType,
+  });
+  return {
+    xp_awarded: xpRaw,
+    daily_limit_reached: false,
+    capped: false,
+    shield_used: false,
+    minutes_spent: m,
+    subject_id: subjectId,
+    activity_type: activityType,
+  };
+}
+
+export function joinStudyRoomPresence(initialPayload, onSync) {
+  if (mode !== 'supabase' || !supabaseClient || !initialPayload?.user_id) {
+    if (typeof onSync === 'function') onSync([]);
+    return {
+      update: () => {},
+      leave: () => {},
+    };
+  }
+
+  let current = { ...initialPayload };
+  const channel = supabaseClient.channel('study-room:lobby', {
+    config: { presence: { key: String(initialPayload.user_id) } },
+  });
+
+  const emitList = () => {
+    if (typeof onSync !== 'function') return;
+    const raw = channel.presenceState() || {};
+    const list = [];
+    for (const key of Object.keys(raw)) {
+      const entries = raw[key];
+      if (Array.isArray(entries) && entries[0]) list.push(entries[0]);
+    }
+    list.sort((a, b) => String(a.joined_at || '').localeCompare(String(b.joined_at || '')));
+    onSync(list);
+  };
+
+  channel
+    .on('presence', { event: 'sync' }, emitList)
+    .subscribe(async (status) => {
+      if (status === 'SUBSCRIBED') {
+        try {
+          await channel.track(current);
+        } catch {
+          // ignore transient realtime failure
+        }
+      }
+    });
+
+  return {
+    update: async (patch) => {
+      current = { ...current, ...patch };
+      try {
+        await channel.track(current);
+      } catch {
+        // ignore
+      }
+    },
+    leave: () => {
+      try {
+        channel.untrack();
+        supabaseClient.removeChannel(channel);
+      } catch {
+        // ignore
+      }
+    },
+  };
 }
 
 export async function buyStreakShield(user) {

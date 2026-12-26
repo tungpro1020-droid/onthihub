@@ -19,7 +19,7 @@ export function renderProgressRing(percent, size = 78, stroke = 7, color = '#FFF
           style="transition:stroke-dashoffset 600ms cubic-bezier(0.22,1,0.36,1);" />
       </svg>
       <div style="position:absolute;text-align:center;line-height:1.1;">
-        <div style="font-size:${size >= 110 ? 26 : 16}px;font-weight:800;">${escapeHtml(label || `${Math.round(clamped)}%`)}</div>
+        <div style="font-size:${size >= 200 ? 46 : size >= 110 ? 26 : 16}px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-0.02em;">${escapeHtml(label || `${Math.round(clamped)}%`)}</div>
       </div>
     </div>
   `;
