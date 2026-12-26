@@ -1380,12 +1380,12 @@ export function createVoiceSignalChannel(roomId, userId, { onSignal, onPresenceS
   };
 }
 
-export async function getVoiceIceServers() {
+export async function getVoiceIceServers(room = 'study-room') {
   if (mode !== 'supabase' || !supabaseClient) {
     return null;
   }
   const { data, error } = await supabaseClient.functions.invoke('get-turn-credentials', {
-    body: {},
+    body: { room: String(room || 'study-room').slice(0, 64) },
   });
   if (error) {
     console.warn('[VoiceChat] get-turn-credentials failed:', error.message || error);

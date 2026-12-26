@@ -17,14 +17,14 @@ let activeIceConfig = { iceServers: DEFAULT_ICE_SERVERS };
 let relayEnabled = false;
 let relayProvider = 'stun-only';
 let iceFetchedAt = 0;
-const ICE_CACHE_MS = 30 * 60 * 1000; // 30 minutes
+let iceCacheTtlMs = 20 * 60 * 1000;
 
-async function refreshIceServers() {
-  if (Date.now() - iceFetchedAt < ICE_CACHE_MS && activeIceConfig.iceServers?.length) {
+async function refreshIceServers(targetRoomId = 'study-room') {
+  if (Date.now() - iceFetchedAt < iceCacheTtlMs && activeIceConfig.iceServers?.length) {
     return activeIceConfig;
   }
   try {
-    const res = await db.getVoiceIceServers();
+    const res = await db.getVoiceIceServers(targetRoomId);
     if (res && Array.isArray(res.iceServers) && res.iceServers.length > 0) {
       activeIceConfig = {
         iceServers: res.iceServers,
@@ -32,13 +32,16 @@ async function refreshIceServers() {
       };
       relayEnabled = Boolean(res.relayEnabled);
       relayProvider = String(res.provider || (relayEnabled ? 'turn' : 'stun-only'));
+      const ttlSec = Number(res.ttlSeconds || 1800);
+      iceCacheTtlMs = Math.max(20_000, Math.min(30 * 60 * 1000, ttlSec * 700));
       iceFetchedAt = Date.now();
       return activeIceConfig;
     }
   } catch {
     // keep default STUN fallback
   }
-  iceFetchedAt = Date.now() - ICE_CACHE_MS + 60 * 1000; // retry after 1 min
+  iceCacheTtlMs = 60 * 1000;
+  iceFetchedAt = Date.now();
   return activeIceConfig;
 }
 
@@ -572,7 +575,7 @@ export async function joinVoice(targetRoomId, userMeta, { startMuted = false } =
 
     localStream = await acquireMic(selectedDeviceId);
     // Fetch ephemeral TURN relay credentials from Supabase Edge Function (falls back cleanly to STUN)
-    await refreshIceServers();
+    await refreshIceServers(targetRoomId);
     muted = Boolean(startMuted);
     deafened = false;
     preDeafenMuted = muted;
