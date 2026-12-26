@@ -7,13 +7,40 @@
  */
 import * as db from '../db.js';
 
-const ICE_CONFIG = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
-  ],
-};
+const DEFAULT_ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+];
+
+let activeIceConfig = { iceServers: DEFAULT_ICE_SERVERS };
+let relayEnabled = false;
+let relayProvider = 'stun-only';
+let iceFetchedAt = 0;
+const ICE_CACHE_MS = 30 * 60 * 1000; // 30 minutes
+
+async function refreshIceServers() {
+  if (Date.now() - iceFetchedAt < ICE_CACHE_MS && activeIceConfig.iceServers?.length) {
+    return activeIceConfig;
+  }
+  try {
+    const res = await db.getVoiceIceServers();
+    if (res && Array.isArray(res.iceServers) && res.iceServers.length > 0) {
+      activeIceConfig = {
+        iceServers: res.iceServers,
+        iceCandidatePoolSize: 4,
+      };
+      relayEnabled = Boolean(res.relayEnabled);
+      relayProvider = String(res.provider || (relayEnabled ? 'turn' : 'stun-only'));
+      iceFetchedAt = Date.now();
+      return activeIceConfig;
+    }
+  } catch {
+    // keep default STUN fallback
+  }
+  iceFetchedAt = Date.now() - ICE_CACHE_MS + 60 * 1000; // retry after 1 min
+  return activeIceConfig;
+}
 
 export const MAX_VOICE_PEERS = 8;
 const MIC_PREF_KEY = 'onthihub_voice_mic_device';
@@ -99,6 +126,8 @@ export function getVoiceState() {
     peers: Array.from(voiceUsers.values()),
     speakingIds: new Set(speakingIds),
     connStates: Object.fromEntries(connStates.entries()),
+    relayEnabled,
+    relayProvider,
   };
 }
 
@@ -353,7 +382,7 @@ function handlePeerStateChange(peerId, pc) {
 function getOrCreatePeer(peerId) {
   if (peers.has(peerId)) return peers.get(peerId);
 
-  const pc = new RTCPeerConnection(ICE_CONFIG);
+  const pc = new RTCPeerConnection(activeIceConfig);
   peers.set(peerId, pc);
   connStates.set(peerId, 'connecting');
 
@@ -542,6 +571,8 @@ export async function joinVoice(targetRoomId, userMeta, { startMuted = false } =
     await ensureAudioContext();
 
     localStream = await acquireMic(selectedDeviceId);
+    // Fetch ephemeral TURN relay credentials from Supabase Edge Function (falls back cleanly to STUN)
+    await refreshIceServers();
     muted = Boolean(startMuted);
     deafened = false;
     preDeafenMuted = muted;

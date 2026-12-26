@@ -1380,6 +1380,20 @@ export function createVoiceSignalChannel(roomId, userId, { onSignal, onPresenceS
   };
 }
 
+export async function getVoiceIceServers() {
+  if (mode !== 'supabase' || !supabaseClient) {
+    return null;
+  }
+  const { data, error } = await supabaseClient.functions.invoke('get-turn-credentials', {
+    body: {},
+  });
+  if (error) {
+    console.warn('[VoiceChat] get-turn-credentials failed:', error.message || error);
+    return null;
+  }
+  return data || null;
+}
+
 export async function buyStreakShield(user) {
   if (!user) throw new Error('Bạn chưa đăng nhập.');
   if (Number(user.streak_shields || 0) >= MAX_STREAK_SHIELDS) {

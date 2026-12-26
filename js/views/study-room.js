@@ -722,6 +722,9 @@ function renderVoiceDockInner() {
       <div class="flex items-center gap-2" style="min-width:0;">
         <span class="sr-voice-status-dot ${meSpeaking ? 'speaking' : ''}"></span>
         <span class="fw-800 text-xs text-success" style="letter-spacing:0.02em;">Voice đã kết nối</span>
+        ${vs.relayEnabled
+          ? `<span class="badge badge-success" style="font-size:9.5px;padding:1px 5px;" title="Đang bật TURN Relay (${escapeHtml(vs.relayProvider)}) — xuyên 4G/Wi-Fi trường">TURN</span>`
+          : `<span class="badge badge-warning" style="font-size:9.5px;padding:1px 5px;" title="Chưa cấu hình TURN Secret trên Supabase — có thể bị chặn bởi 4G/Wi-Fi trường">STUN</span>`}
       </div>
       <span class="badge badge-success">${voiceCount}/${MAX_VOICE_PEERS}</span>
     </div>
