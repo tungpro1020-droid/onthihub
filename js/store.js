@@ -37,7 +37,7 @@ export const state = {
   user: null,
   backendMode: 'demo',
   theme: 'light',
-  season: 'noel', // 'noel' | 'aurora' | 'classic'
+  season: 'noel', // 'noel' | 'tet' | 'aurora' | 'classic'
   motion: 'on', // 'on' | 'off'
   route: 'dashboard',
   routeParam: '',
@@ -75,8 +75,10 @@ export function initTheme() {
   document.documentElement.setAttribute('data-theme', state.theme);
 
   const savedSeason = localStorage.getItem(SEASON_KEY);
-  const isDecember = new Date().getMonth() === 11;
-  state.season = savedSeason || (isDecember ? 'noel' : 'aurora');
+  const month = new Date().getMonth();
+  const isDecember = month === 11;
+  const isSpring = month === 0 || month === 1;
+  state.season = savedSeason || (isDecember ? 'noel' : (isSpring ? 'tet' : 'aurora'));
   document.documentElement.setAttribute('data-season', state.season);
 
   const savedMotion = localStorage.getItem(MOTION_KEY);
@@ -93,7 +95,7 @@ export function setMotion(mode) {
 }
 
 export function setSeason(seasonId) {
-  const allowed = ['noel', 'aurora', 'classic'];
+  const allowed = ['noel', 'tet', 'aurora', 'classic'];
   const next = allowed.includes(seasonId) ? seasonId : 'aurora';
   state.season = next;
   localStorage.setItem(SEASON_KEY, next);

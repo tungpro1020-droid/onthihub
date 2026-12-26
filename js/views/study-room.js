@@ -1,11 +1,11 @@
 /**
- * Phòng Tự Học (Study Room) — `#/study-room`
- * - Minimum 1 hour (60 min) focus goal; user chooses exact focus & break minutes.
+ * Phòng Tự Học (Study Room) — `#/study-room` and `#/study-room/<CODE>`
+ * - Minimum 1 hour (60 min) focus goal; custom focus & break minutes.
  * - Break time does NOT count toward study hours or XP.
  * - Choose any of the 9 subjects OR `Chép bài trên lớp` (100% hours & streak, 50% XP).
- * - Mode toggle: Solo (Cá nhân) vs Together (Ngồi học cùng nhau via Supabase Realtime Presence — no chat, no email leak).
- * - Anti-idle Option A: each completed focus block pauses and waits for user confirmation before next block starts.
- * - Pure Web Audio API ambient soundscape (rain, brown noise, campfire).
+ * - 3 Spaces: Cá nhân (Solo), Phòng cộng đồng (PUBLIC), Phòng riêng tư (invite code, 1 room at a time).
+ * - Voice Chat (No Camera) via WebRTC Mesh + Supabase Realtime signaling, Discord-style mic controls.
+ * - Anti-idle Option A: each completed focus block pauses & requires confirmation before logging.
  */
 import {
   AMBIENT_TRACKS,
@@ -15,6 +15,20 @@ import {
   setAmbientVolume,
   stopAmbient,
 } from '../components/ambient-audio.js';
+import {
+  getVoiceState,
+  isVoiceActiveInRoom,
+  joinVoice,
+  leaveVoice,
+  listMicrophones,
+  MAX_VOICE_PEERS,
+  onVoiceLimitReached,
+  onVoiceStateChange,
+  setOutputVolume,
+  switchMicrophone,
+  toggleDeafen,
+  toggleMute,
+} from '../components/voice-chat.js';
 import { renderProgressRing } from '../charts.js';
 import * as db from '../db.js';
 import { getPublicDisplayName } from '../gamification.js';
@@ -72,10 +86,16 @@ export function buildStudyPlan(goalMinutes, focusMinutes = 25, breakMinutes = 5)
     goalMinutes: goal,
     focusMinutes: focus,
     breakMinutes: brk,
-    focusBlocks, // array of minutes summing strictly to goalMinutes
+    focusBlocks,
     breakCount: Math.max(0, focusBlocks.length - 1),
     totalBreakMinutes: Math.max(0, focusBlocks.length - 1) * brk,
   };
+}
+
+function normalizeSetupMode(val) {
+  if (val === 'together' || val === 'community') return 'community';
+  if (val === 'private') return 'private';
+  return 'solo';
 }
 
 function loadDraft() {
@@ -99,9 +119,20 @@ let setupFocusMins = Number(persisted?.setup?.focusMinutes || 25);
 let setupBreakMins = Number(persisted?.setup?.breakMinutes || 5);
 let setupActivity = persisted?.setup?.activityType === 'copy_notes' ? 'copy_notes' : 'study';
 let setupSubjectId = persisted?.setup?.subjectId || '';
-let setupRoomMode = persisted?.setup?.roomMode === 'together' ? 'together' : 'solo';
+let setupRoomMode = normalizeSetupMode(persisted?.setup?.roomMode);
 let setupTrack = persisted?.setup?.ambientTrack || 'rain';
 let setupGoalNote = persisted?.setup?.goalNote || '';
+
+// Private room creation/join form state
+let privateSubTab = 'create'; // 'create' | 'join'
+let privateTitle = '';
+let privateMaxMembers = 6;
+let joinCodeInput = '';
+let lastHandledInviteParam = '';
+let communityInfo = null;
+let myServerRoom = null;
+let roomInfoLoadedFor = '';
+let roomBusy = false;
 
 // Active session state
 let session = persisted?.session || null;
@@ -109,6 +140,7 @@ let todos = Array.isArray(persisted?.todos) ? persisted.todos : [];
 let tickTimerId = null;
 let isConfirming = false;
 let presenceHandle = null;
+let currentPresenceRoomId = '';
 let onlinePeers = [];
 let summaryData = null;
 
@@ -137,6 +169,19 @@ export function isStudyRoomActive() {
   return Boolean(session && !summaryData);
 }
 
+function getActiveRoomObj() {
+  if (!session || session.roomMode === 'solo') return null;
+  if (session.room && session.room.id) return session.room;
+  return {
+    id: 'community',
+    code: 'PUBLIC',
+    title: 'Phòng học cộng đồng',
+    is_public: true,
+    is_owner: false,
+    max_members: 500,
+  };
+}
+
 function stopTick() {
   if (tickTimerId) {
     clearInterval(tickTimerId);
@@ -149,12 +194,14 @@ function leavePresence() {
     presenceHandle.leave();
     presenceHandle = null;
   }
+  currentPresenceRoomId = '';
   onlinePeers = [];
 }
 
 function buildPresencePayload() {
   const user = state.user;
   const sub = session?.subjectId ? getSubjectById(session.subjectId) : null;
+  const room = getActiveRoomObj();
   return {
     user_id: user?.id || 'anon',
     display_name: getPublicDisplayName(user || { full_name: 'Học sinh' }),
@@ -167,21 +214,40 @@ function buildPresencePayload() {
     block_total: session?.focusBlocks?.length || 1,
     focus_minutes: session?.focusBlocks?.[session?.blockIndex || 0] || 25,
     joined_at: session?.startedSessionAt || new Date().toISOString(),
+    is_owner: Boolean(room?.owner_id && room.owner_id === user?.id),
+    onRoomClosed: handleRemoteRoomClosed,
   };
 }
 
+async function handleRemoteRoomClosed(payload = {}) {
+  if (!session || !session.room || session.room.is_public) return;
+  const by = payload?.by ? ` (${payload.by})` : '';
+  leaveVoice();
+  leavePresence();
+  stopTick();
+  stopAmbient();
+  session = null;
+  myServerRoom = null;
+  roomInfoLoadedFor = '';
+  saveState();
+  showToast(`Chủ phòng${by} đã đóng phòng riêng tư. Bạn đã được đưa về sảnh phòng học.`, 'info', 5200);
+  if (state.route === 'study-room') triggerRender();
+}
+
 function syncPresenceConnection() {
-  if (!session || session.roomMode !== 'together' || !state.user) {
+  const room = getActiveRoomObj();
+  if (!session || !room || !state.user) {
     leavePresence();
     return;
   }
+  if (presenceHandle && currentPresenceRoomId !== room.id) {
+    leavePresence();
+  }
   if (!presenceHandle) {
-    presenceHandle = db.joinStudyRoomPresence(buildPresencePayload(), (list) => {
+    currentPresenceRoomId = room.id;
+    presenceHandle = db.joinStudyRoomPresence(room.id, buildPresencePayload(), (list) => {
       onlinePeers = list;
-      const box = document.getElementById('sr-peers-list');
-      const cnt = document.getElementById('sr-peers-count');
-      if (cnt) cnt.textContent = `${onlinePeers.length}`;
-      if (box) box.innerHTML = renderPeersHtml();
+      updatePeersDom();
     });
   } else {
     presenceHandle.update(buildPresencePayload());
@@ -190,9 +256,33 @@ function syncPresenceConnection() {
 
 export function cleanupStudyRoom() {
   stopTick();
-  // Only stop ambient & presence when leaving study-room route
   stopAmbient();
+  leaveVoice();
   leavePresence();
+}
+
+// Keep voice DOM updated without re-rendering the entire study room timer
+onVoiceStateChange(() => {
+  if (state.route !== 'study-room' || !session) return;
+  updateVoiceDockDom();
+  updatePeersDom();
+});
+onVoiceLimitReached((limit) => {
+  showToast(`Kênh Voice đã đạt tối đa ${limit} người tham gia cùng lúc.`, 'warning', 4800);
+});
+
+function updateVoiceDockDom() {
+  const wrap = document.getElementById('sr-voice-dock');
+  if (!wrap) return;
+  wrap.innerHTML = renderVoiceDockInner();
+  bindVoiceDockButtons();
+}
+
+function updatePeersDom() {
+  const box = document.getElementById('sr-peers-list');
+  const cnt = document.getElementById('sr-peers-count');
+  if (cnt) cnt.textContent = `${onlinePeers.length}`;
+  if (box) box.innerHTML = renderPeersHtml();
 }
 
 function startCountdownTick() {
@@ -209,7 +299,6 @@ function startCountdownTick() {
       session.running = false;
       session.endAt = 0;
       if (session.phase === 'focus') {
-        // Option A anti-AFK: pause & require confirmation before logging/starting next block
         session.awaitingConfirm = true;
         playStudyChime('focus_done');
         showToast('Hết hiệp tập trung! Hãy bấm "Xác nhận xong hiệp" để ghi nhận giờ học & XP.', 'success', 5500);
@@ -217,7 +306,6 @@ function startCountdownTick() {
         syncPresenceConnection();
         triggerRender();
       } else {
-        // Break finished -> move to next focus block paused, waiting for user to press start
         playStudyChime('break_done');
         advanceToNextFocusBlock(false);
         showToast('Hết giờ nghỉ! Sẵn sàng bắt đầu hiệp tập trung tiếp theo chưa?', 'info', 4800);
@@ -243,7 +331,6 @@ function updateClockDom() {
     ringEl.innerHTML = renderProgressRing(blockPct, 240, 12, color, 'var(--border)', formatDuration(session.remainingSeconds));
   }
 
-  // Update overall goal progress bar (breaks do NOT count!)
   const goalSec = (session.goalMinutes || 60) * 60;
   const doneSec = (session.completedFocusMinutes || 0) * 60;
   const curFocusSec = session.phase === 'focus' ? elapsedSec : 0;
@@ -292,8 +379,9 @@ function finishEntireSession() {
     todosDone: todos.filter((t) => t.done).length,
     todosTotal: todos.length,
   };
-  session = null;
+  leaveVoice();
   leavePresence();
+  session = null;
   saveState();
   triggerRender();
 }
@@ -368,7 +456,6 @@ async function handleConfirmCompletedBlock() {
     if (session.blockIndex >= session.focusBlocks.length - 1) {
       finishEntireSession();
     } else {
-      // Transition to break (not counted in study hours/XP!)
       const bMins = session.breakMinutes || 5;
       session.phase = 'break';
       session.blockTotalSeconds = bMins * 60;
@@ -388,29 +475,396 @@ async function handleConfirmCompletedBlock() {
   }
 }
 
+function buildLocalSession(roomObj = null) {
+  const plan = buildStudyPlan(setupGoalMins, setupFocusMins, setupBreakMins);
+  const firstMins = plan.focusBlocks[0];
+  const modeVal = roomObj ? (roomObj.is_public ? 'community' : 'private') : 'solo';
+  return {
+    goalMinutes: plan.goalMinutes,
+    focusMinutes: plan.focusMinutes,
+    breakMinutes: plan.breakMinutes,
+    focusBlocks: plan.focusBlocks,
+    blockIndex: 0,
+    completedBlocks: 0,
+    completedFocusMinutes: 0,
+    xpEarnedSession: 0,
+    phase: 'focus',
+    blockTotalSeconds: firstMins * 60,
+    remainingSeconds: firstMins * 60,
+    running: false,
+    awaitingConfirm: false,
+    endAt: 0,
+    serverSessionId: null,
+    activityType: setupActivity,
+    subjectId: setupActivity === 'copy_notes' ? null : (setupSubjectId || state.subjects[0]?.id || null),
+    roomMode: modeVal,
+    room: roomObj,
+    goalNote: setupGoalNote.trim(),
+    startedSessionAt: new Date().toISOString(),
+  };
+}
+
+async function fetchLobbyRoomInfo() {
+  if (!state.user || roomInfoLoadedFor === state.user.id) return;
+  roomInfoLoadedFor = state.user.id;
+  try {
+    const [comm, mine] = await Promise.all([
+      db.getCommunityStudyRoomInfo(),
+      db.getMyStudyRoom(),
+    ]);
+    communityInfo = comm || null;
+    myServerRoom = mine?.room || null;
+    if (state.route === 'study-room' && !session) {
+      triggerRender();
+    }
+  } catch {
+    // ignore transient error
+  }
+}
+
+async function enterWithRoomFlow(kind, forceSwitch = false) {
+  if (roomBusy) return;
+  roomBusy = true;
+  try {
+    if (kind === 'solo') {
+      // Single-room rule: leave server room when entering solo
+      if (myServerRoom) {
+        const ok = await confirmDialog({
+          title: 'Rời phòng học hiện tại?',
+          message: `Bạn đang tham gia "${myServerRoom.title}". Vào chế độ Cá nhân sẽ rời phòng cũ.`,
+          confirmText: 'Chuyển sang Cá nhân',
+        });
+        if (!ok) return;
+        await db.leaveStudyRoom();
+        myServerRoom = null;
+      }
+      summaryData = null;
+      session = buildLocalSession(null);
+      saveState();
+      if (setupTrack && setupTrack !== 'off') setAmbientTrack(setupTrack);
+      triggerRender();
+      return;
+    }
+
+    if (kind === 'community') {
+      const res = await db.joinStudyRoomByCode('PUBLIC', forceSwitch);
+      if (res?.needs_switch) {
+        const ok = await confirmDialog({
+          title: 'Chuyển phòng học?',
+          message: `Mỗi tài khoản chỉ tham gia 1 phòng tại 1 thời điểm. Bạn muốn rời "${res.current_room_title}" để vào "${res.target_room_title}"?`,
+          confirmText: 'Chuyển phòng',
+        });
+        if (ok) {
+          roomBusy = false;
+          return enterWithRoomFlow('community', true);
+        }
+        return;
+      }
+      if (!res?.ok) {
+        showToast(res?.error || 'Không vào được phòng cộng đồng.', 'error');
+        return;
+      }
+      myServerRoom = res.room;
+      summaryData = null;
+      session = buildLocalSession(res.room);
+      saveState();
+      if (setupTrack && setupTrack !== 'off') setAmbientTrack(setupTrack);
+      syncPresenceConnection();
+      triggerRender();
+      return;
+    }
+
+    if (kind === 'private-create') {
+      const cleanTitle = (privateTitle || '').trim();
+      if (cleanTitle.length < 2) {
+        showToast('Vui lòng đặt tên phòng riêng tư (tối thiểu 2 ký tự).', 'warning');
+        return;
+      }
+      const res = await db.createPrivateStudyRoom({
+        title: cleanTitle,
+        subjectId: setupActivity === 'copy_notes' ? null : (setupSubjectId || null),
+        maxMembers: privateMaxMembers,
+        forceSwitch,
+      });
+      if (res?.needs_switch) {
+        const ok = await confirmDialog({
+          title: 'Chuyển sang phòng riêng tư mới?',
+          message: `Mỗi tài khoản chỉ tham gia 1 phòng tại 1 thời điểm. Bạn muốn rời "${res.current_room_title}" để tạo và vào "${res.target_room_title}"?`,
+          confirmText: 'Tạo & chuyển phòng',
+        });
+        if (ok) {
+          roomBusy = false;
+          return enterWithRoomFlow('private-create', true);
+        }
+        return;
+      }
+      if (!res?.ok) {
+        showToast(res?.error || 'Không tạo được phòng riêng tư.', 'error');
+        return;
+      }
+      myServerRoom = res.room;
+      summaryData = null;
+      session = buildLocalSession(res.room);
+      saveState();
+      if (setupTrack && setupTrack !== 'off') setAmbientTrack(setupTrack);
+      syncPresenceConnection();
+      showToast(`Đã tạo phòng "${res.room.title}" • Mã mời: ${res.room.code}`, 'success', 4800);
+      triggerRender();
+      return;
+    }
+
+    if (kind === 'private-join') {
+      const cleanCode = (joinCodeInput || '').trim().replace(/^SR-/i, '').toUpperCase();
+      if (!cleanCode) {
+        showToast('Vui lòng nhập mã mời phòng học.', 'warning');
+        return;
+      }
+      const res = await db.joinStudyRoomByCode(cleanCode, forceSwitch);
+      if (res?.needs_switch) {
+        const ok = await confirmDialog({
+          title: 'Chuyển phòng học?',
+          message: `Mỗi tài khoản chỉ tham gia 1 phòng tại 1 thời điểm. Bạn muốn rời "${res.current_room_title}" để vào "${res.target_room_title}"?`,
+          confirmText: 'Chuyển phòng',
+        });
+        if (ok) {
+          roomBusy = false;
+          return enterWithRoomFlow('private-join', true);
+        }
+        return;
+      }
+      if (!res?.ok) {
+        showToast(res?.error || 'Không vào được phòng riêng tư.', 'error', 4600);
+        return;
+      }
+      myServerRoom = res.room;
+      summaryData = null;
+      session = buildLocalSession(res.room);
+      if (window.location.hash.includes('/study-room/')) {
+        window.history.replaceState({}, document.title, `${window.location.pathname}#/study-room`);
+        state.routeParam = '';
+      }
+      saveState();
+      if (setupTrack && setupTrack !== 'off') setAmbientTrack(setupTrack);
+      syncPresenceConnection();
+      showToast(`Đã tham gia "${res.room.title}"!`, 'success');
+      triggerRender();
+    }
+  } catch (err) {
+    showToast(err.message || 'Có lỗi khi xử lý phòng học.', 'error', 4500);
+  } finally {
+    roomBusy = false;
+  }
+}
+
+function getInviteUrl(code) {
+  const base = window.location.href.split('#')[0];
+  return `${base}#/study-room/${encodeURIComponent(code)}`;
+}
+
+async function copyText(text, okMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(okMsg, 'success');
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    showToast(okMsg, 'success');
+  }
+}
+
+function renderVoiceDockInner() {
+  const room = getActiveRoomObj();
+  if (!room) return '';
+  const vs = getVoiceState();
+  const inThisVoice = vs.active && vs.roomId === room.id;
+
+  if (state.backendMode !== 'supabase') {
+    return `
+      <div class="sr-voice-header">
+        <div class="flex items-center gap-2">
+          ${icon('mic', 15, 'text-muted')}
+          <span class="fw-700 text-sm">Voice Chat (không cam)</span>
+        </div>
+        <span class="badge badge-neutral">Cần Supabase</span>
+      </div>
+      <div class="text-xs text-muted">Voice chat hoạt động trực tuyến qua WebRTC khi kết nối Supabase.</div>
+    `;
+  }
+
+  if (!inThisVoice) {
+    return `
+      <div class="sr-voice-header">
+        <div class="flex items-center gap-2">
+          ${icon('mic', 15, 'text-primary')}
+          <span class="fw-700 text-sm">Voice Chat (không cam)</span>
+        </div>
+        <span class="badge badge-neutral">Tối đa ${MAX_VOICE_PEERS} người</span>
+      </div>
+      <div class="text-xs text-muted mb-2">
+        Chỉ truyền âm thanh (không bật camera). Có nút Tắt/Bật mic, Điếc tiếng và đổi thiết bị micro ngay khi đang học.
+      </div>
+      <button type="button" class="btn btn-primary btn-sm w-full" id="sr-voice-join-btn" ${vs.connecting ? 'disabled' : ''}>
+        ${icon('mic', 15)} ${vs.connecting ? 'Đang kết nối micro...' : 'Vào Voice (không cam)'}
+      </button>
+    `;
+  }
+
+  const voiceCount = vs.peers.length || 1;
+  const micList = vs.devices.length ? vs.devices : [{ deviceId: '', label: 'Microphone mặc định' }];
+  const meSpeaking = vs.speakingIds.has(String(state.user?.id || ''));
+
+  return `
+    <div class="sr-voice-header">
+      <div class="flex items-center gap-2" style="min-width:0;">
+        <span class="sr-voice-status-dot ${meSpeaking ? 'speaking' : ''}"></span>
+        <span class="fw-800 text-xs text-success" style="letter-spacing:0.02em;">Voice đã kết nối</span>
+      </div>
+      <span class="badge badge-success">${voiceCount}/${MAX_VOICE_PEERS}</span>
+    </div>
+
+    <div class="sr-voice-controls">
+      <button type="button" class="sr-vbtn ${vs.muted ? 'danger' : 'active'}" id="sr-voice-mute-btn" title="${vs.muted ? 'Bật micro' : 'Tắt micro'}">
+        ${icon(vs.muted ? 'micOff' : 'mic', 17)}
+        <span>${vs.muted ? 'Mở mic' : 'Tắt mic'}</span>
+      </button>
+      <button type="button" class="sr-vbtn ${vs.deafened ? 'danger' : ''}" id="sr-voice-deafen-btn" title="${vs.deafened ? 'Bật lại âm thanh người khác' : 'Tắt toàn bộ tiếng (Deafen)'}">
+        ${icon(vs.deafened ? 'headphonesOff' : 'headphones', 17)}
+        <span>${vs.deafened ? 'Bỏ điếc' : 'Deafen'}</span>
+      </button>
+      <button type="button" class="sr-vbtn leave" id="sr-voice-leave-btn" title="Rời kênh Voice">
+        ${icon('phoneOff', 17)}
+        <span>Rời</span>
+      </button>
+    </div>
+
+    <div class="sr-voice-device-row">
+      <label class="text-xs text-muted fw-600" for="sr-mic-select">${icon('mic', 12)} Thiết bị Micro</label>
+      <select id="sr-mic-select" class="input sr-mic-select">
+        ${micList.map((d) => `
+          <option value="${escapeHtml(d.deviceId)}" ${d.deviceId === vs.selectedDeviceId ? 'selected' : ''}>${escapeHtml(d.label)}</option>
+        `).join('')}
+      </select>
+    </div>
+
+    <div class="flex items-center gap-2 mt-2">
+      <span class="text-xs text-muted" style="white-space:nowrap;">${icon(vs.deafened || vs.outputVolume === 0 ? 'volumeOff' : 'volume', 13)} Âm lượng bạn bè</span>
+      <input type="range" min="0" max="1" step="0.05" value="${vs.outputVolume}" id="sr-voice-out-vol" class="sr-volume-slider" style="flex:1;width:auto;" />
+    </div>
+  `;
+}
+
+function bindVoiceDockButtons() {
+  const room = getActiveRoomObj();
+  if (!room) return;
+
+  document.getElementById('sr-voice-join-btn')?.addEventListener('click', async () => {
+    const vs = getVoiceState();
+    if (vs.peers.length >= MAX_VOICE_PEERS) {
+      showToast(`Kênh Voice đã đủ tối đa ${MAX_VOICE_PEERS} người.`, 'warning');
+      return;
+    }
+    try {
+      await joinVoice(room.id, {
+        user_id: state.user.id,
+        display_name: getPublicDisplayName(state.user),
+        avatar_color: state.user.avatar_color || '#4F46E5',
+        joined_at: new Date().toISOString(),
+      });
+      await listMicrophones();
+      updateVoiceDockDom();
+      showToast('Đã vào kênh Voice (chỉ âm thanh, không cam).', 'success');
+    } catch (err) {
+      showToast(err.message || 'Không vào được Voice.', 'error', 5200);
+      updateVoiceDockDom();
+    }
+  });
+
+  document.getElementById('sr-voice-mute-btn')?.addEventListener('click', () => {
+    toggleMute();
+  });
+
+  document.getElementById('sr-voice-deafen-btn')?.addEventListener('click', () => {
+    toggleDeafen();
+  });
+
+  document.getElementById('sr-voice-leave-btn')?.addEventListener('click', () => {
+    leaveVoice();
+    showToast('Đã rời kênh Voice.', 'info');
+  });
+
+  document.getElementById('sr-mic-select')?.addEventListener('change', async (e) => {
+    const devId = e.target.value;
+    try {
+      await switchMicrophone(devId);
+      showToast('Đã chuyển sang thiết bị micro mới!', 'success');
+    } catch (err) {
+      showToast(err.message || 'Không đổi được micro.', 'error', 4800);
+      updateVoiceDockDom();
+    }
+  });
+
+  document.getElementById('sr-voice-out-vol')?.addEventListener('input', (e) => {
+    setOutputVolume(Number(e.target.value));
+  });
+}
+
 function renderPeersHtml() {
   if (!onlinePeers.length) {
     return `<div class="text-xs text-muted" style="padding:10px 0;text-align:center;">
       ${state.backendMode === 'supabase' ? 'Hiện chỉ có mình bạn trong phòng — cứ yên tâm tập trung nhé!' : 'Chế độ Offline/Demo không đồng bộ danh sách trực tuyến.'}
     </div>`;
   }
+
+  const vs = getVoiceState();
+  const room = getActiveRoomObj();
+  const voiceMap = new Map();
+  if (vs.active && room && vs.roomId === room.id) {
+    for (const vp of vs.peers) voiceMap.set(String(vp.user_id), vp);
+  }
+
   return onlinePeers.map((p) => {
-    const isMe = p.user_id === state.user?.id;
+    const pid = String(p.user_id || '');
+    const isMe = pid === String(state.user?.id || '');
+    const vp = voiceMap.get(pid);
+    const inVoice = Boolean(vp);
+    const isSpeaking = inVoice && vs.speakingIds.has(pid) && !vp.muted && !vp.deafened;
+    const cState = vs.connStates?.[pid];
     const statusTxt = p.phase === 'break' ? 'Đang nghỉ' : (p.phase === 'confirm' ? 'Chờ xác nhận' : `Hiệp ${p.block_idx || 1}/${p.block_total || 1}`);
+    const ownerTag = Boolean(room?.owner_id && room.owner_id === pid);
+
     return `
-      <div class="sr-peer-row ${isMe ? 'is-me' : ''}">
-        <div class="avatar" style="width:32px;height:32px;font-size:11.5px;background:${escapeHtml(p.avatar_color || '#4F46E5')};">
-          ${escapeHtml(getInitials(p.display_name || 'HS'))}
+      <div class="sr-peer-row ${isMe ? 'is-me' : ''} ${isSpeaking ? 'is-speaking' : ''}">
+        <div class="sr-peer-avatar-wrap ${isSpeaking ? 'is-speaking' : ''}">
+          <div class="avatar" style="width:34px;height:34px;font-size:12px;background:${escapeHtml(p.avatar_color || '#4F46E5')};">
+            ${escapeHtml(getInitials(p.display_name || 'HS'))}
+          </div>
+          ${ownerTag ? `<span class="sr-owner-crown" title="Chủ phòng">${icon('crown', 10)}</span>` : ''}
         </div>
         <div style="min-width:0;flex:1;">
-          <div class="fw-700 text-xs" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-            ${escapeHtml(p.display_name || 'Học sinh')}${isMe ? ' <span class="badge badge-primary" style="font-size:9.5px;padding:1px 5px;">Bạn</span>' : ''}
+          <div class="fw-700 text-xs flex items-center gap-1" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+            <span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.display_name || 'Học sinh')}</span>
+            ${isMe ? '<span class="badge badge-primary" style="font-size:9.5px;padding:1px 5px;flex-shrink:0;">Bạn</span>' : ''}
           </div>
           <div class="text-xs text-muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
             ${escapeHtml(p.subject_name || 'Tự học')} • ${statusTxt}
           </div>
         </div>
-        <span class="sr-live-dot ${p.phase === 'break' ? 'break' : ''}" title="${statusTxt}"></span>
+        <div class="flex items-center gap-1" style="flex-shrink:0;">
+          ${inVoice ? `
+            ${vp.deafened
+              ? `<span class="sr-vbadge muted" title="Đang tắt tiếng (Deafen)">${icon('headphonesOff', 12)}</span>`
+              : vp.muted
+                ? `<span class="sr-vbadge muted" title="Đã tắt mic">${icon('micOff', 12)}</span>`
+                : `<span class="sr-vbadge ${isSpeaking ? 'speaking' : 'live'}" title="${isSpeaking ? 'Đang nói' : 'Mic đang bật'}">${icon('mic', 12)}</span>`}
+            ${!isMe && cState === 'failed' ? `<span class="sr-conn-dot failed" title="Kết nối Voice yếu hoặc bị chặn NAT"></span>` : ''}
+            ${!isMe && cState === 'connecting' ? `<span class="sr-conn-dot connecting" title="Đang kết nối Voice..."></span>` : ''}
+          ` : ''}
+          <span class="sr-live-dot ${p.phase === 'break' ? 'break' : ''}" title="${statusTxt}"></span>
+        </div>
       </div>
     `;
   }).join('');
@@ -421,17 +875,39 @@ function renderSetupView() {
   const plan = buildStudyPlan(setupGoalMins, setupFocusMins, setupBreakMins);
   const estXpPerMin = setupActivity === 'copy_notes' ? 0.55 : 1.1;
   const estXp = Math.round(plan.goalMinutes * estXpPerMin);
+  const enterLabel = setupRoomMode === 'community'
+    ? 'Vào phòng cộng đồng'
+    : setupRoomMode === 'private'
+      ? (privateSubTab === 'create' ? 'Tạo & vào phòng riêng tư' : 'Tham gia bằng mã mời')
+      : 'Vào phòng tự học cá nhân';
 
   return `
     <div class="page-header">
       <div>
         <h1 class="page-title">Phòng tự học</h1>
-        <p class="page-subtitle">Không gian tập trung tối giản với Pomodoro tùy chỉnh, âm thanh nền và thanh tiến độ mục tiêu.</p>
+        <p class="page-subtitle">Pomodoro tùy chỉnh, âm thanh nền, phòng riêng tư mời bạn và Voice Chat (không cam).</p>
       </div>
       <div class="flex gap-2 items-center flex-wrap">
         <span class="badge badge-info">${icon('coffee', 13)} Tối thiểu 1 giờ</span>
+        <span class="badge badge-success">${icon('mic', 13)} Voice Chat</span>
       </div>
     </div>
+
+    ${myServerRoom ? `
+      <div class="card-soft mb-4 sr-active-room-alert">
+        <div class="flex items-center gap-2 flex-wrap" style="min-width:0;">
+          <span class="badge ${myServerRoom.is_public ? 'badge-primary' : 'badge-warning'}">
+            ${myServerRoom.is_public ? 'Cộng đồng' : 'Riêng tư'}
+          </span>
+          <span class="text-sm fw-700">Bạn đang ở trong phòng: ${escapeHtml(myServerRoom.title)}</span>
+          ${!myServerRoom.is_public ? `<span class="badge badge-neutral">Mã: ${escapeHtml(myServerRoom.code)}</span>` : ''}
+        </div>
+        <div class="flex gap-2 flex-wrap">
+          <button type="button" class="btn btn-primary btn-sm" id="sr-rejoin-room-btn">${icon('play', 14)} Vào lại phòng</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="sr-leave-server-room-btn">Rời phòng cũ</button>
+        </div>
+      </div>
+    ` : ''}
 
     <div class="sr-setup-grid">
       <div class="card flex-col gap-4">
@@ -443,7 +919,7 @@ function renderSetupView() {
               <button type="button" class="filter-pill ${setupGoalMins === p.minutes ? 'active' : ''}" data-sr-goal="${p.minutes}">${p.label}</button>
             `).join('')}
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
             <input id="sr-goal-input" class="input" type="number" min="60" max="360" step="15" value="${setupGoalMins}" style="width:120px;" />
             <span class="text-sm text-secondary">phút tập trung (${(setupGoalMins / 60).toFixed(1).replace(/\.0$/, '')} giờ) — <strong>không tính thời gian nghỉ</strong></span>
           </div>
@@ -492,28 +968,72 @@ function renderSetupView() {
           </div>
         </div>
 
-        <!-- Step 4: Room mode & Ambient -->
-        <div class="grid grid-2" style="gap:14px;">
-          <div>
-            <div class="field-label mb-2">4. Không gian học</div>
-            <div class="flex gap-2">
-              <button type="button" class="btn ${setupRoomMode === 'solo' ? 'btn-primary' : 'btn-secondary'} btn-sm w-full" data-sr-mode="solo">
-                ${icon('user', 14)} Cá nhân
-              </button>
-              <button type="button" class="btn ${setupRoomMode === 'together' ? 'btn-primary' : 'btn-secondary'} btn-sm w-full" data-sr-mode="together">
-                ${icon('users', 14)} Cùng học
-              </button>
-            </div>
+        <!-- Step 4: Study Space (Solo / Community / Private) -->
+        <div>
+          <div class="field-label mb-2">4. Chọn không gian học (chỉ vào 1 phòng tại 1 thời điểm)</div>
+          <div class="sr-space-grid">
+            <button type="button" class="sr-space-card ${setupRoomMode === 'solo' ? 'active' : ''}" data-sr-mode="solo">
+              <span class="sr-space-icon">${icon('user', 18)}</span>
+              <div class="fw-700 text-sm">Cá nhân</div>
+              <div class="text-xs text-muted">Tối giản tuyệt đối, không voice</div>
+            </button>
+            <button type="button" class="sr-space-card ${setupRoomMode === 'community' ? 'active' : ''}" data-sr-mode="community">
+              <span class="sr-space-icon">${icon('users', 18)}</span>
+              <div class="fw-700 text-sm flex items-center gap-1">
+                Cộng đồng
+                ${communityInfo?.member_count > 0 ? `<span class="badge badge-success" style="font-size:10px;padding:1px 5px;">${communityInfo.member_count}</span>` : ''}
+              </div>
+              <div class="text-xs text-muted">Học chung &amp; Voice chat mở</div>
+            </button>
+            <button type="button" class="sr-space-card ${setupRoomMode === 'private' ? 'active' : ''}" data-sr-mode="private">
+              <span class="sr-space-icon">${icon('lock', 18)}</span>
+              <div class="fw-700 text-sm">Riêng tư</div>
+              <div class="text-xs text-muted">Tạo phòng &amp; mời bạn qua mã</div>
+            </button>
           </div>
-          <div>
-            <div class="field-label mb-2">5. Âm thanh nền (tùy chọn)</div>
-            <div class="filter-pills">
-              ${AMBIENT_TRACKS.map((t) => `
-                <button type="button" class="filter-pill ${setupTrack === t.id ? 'active' : ''}" data-sr-track="${t.id}" style="padding:5px 9px;font-size:12px;">
-                  ${t.emoji} ${t.label}
+
+          ${setupRoomMode === 'private' ? `
+            <div class="card-soft mt-3 sr-private-panel">
+              <div class="tabs mb-3" style="display:grid;grid-template-columns:1fr 1fr;">
+                <button type="button" class="tab-btn ${privateSubTab === 'create' ? 'active' : ''}" data-sr-ptab="create" style="justify-content:center;">
+                  ${icon('plus', 14)} Tạo phòng mới
                 </button>
-              `).join('')}
+                <button type="button" class="tab-btn ${privateSubTab === 'join' ? 'active' : ''}" data-sr-ptab="join" style="justify-content:center;">
+                  ${icon('key', 14)} Nhập mã mời
+                </button>
+              </div>
+              ${privateSubTab === 'create' ? `
+                <div class="grid grid-2" style="gap:10px;">
+                  <div class="field">
+                    <label class="field-label" for="sr-private-title">Tên phòng học</label>
+                    <input id="sr-private-title" class="input" maxlength="80" value="${escapeHtml(privateTitle)}" placeholder="VD: Nhóm ôn Lý 11 tối nay" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="sr-private-max">Số bạn tối đa (2–12)</label>
+                    <input id="sr-private-max" class="input" type="number" min="2" max="12" value="${privateMaxMembers}" />
+                  </div>
+                </div>
+                <div class="text-xs text-muted mt-2">Sau khi tạo, bạn sẽ nhận mã mời 6 ký tự và link gửi nhanh cho bạn bè.</div>
+              ` : `
+                <div class="field">
+                  <label class="field-label" for="sr-join-code">Mã phòng riêng tư (6 ký tự)</label>
+                  <input id="sr-join-code" class="input" maxlength="12" value="${escapeHtml(joinCodeInput)}" placeholder="VD: K7M9P2" style="text-transform:uppercase;letter-spacing:0.12em;font-weight:800;" />
+                </div>
+                <div class="text-xs text-muted mt-2">Chỉ người có mã mới tham gia được. Mỗi tài khoản ở tối đa 1 phòng cùng lúc.</div>
+              `}
             </div>
+          ` : ''}
+        </div>
+
+        <!-- Step 5: Ambient audio -->
+        <div>
+          <div class="field-label mb-2">5. Âm thanh nền (tùy chọn)</div>
+          <div class="filter-pills">
+            ${AMBIENT_TRACKS.map((t) => `
+              <button type="button" class="filter-pill ${setupTrack === t.id ? 'active' : ''}" data-sr-track="${t.id}" style="padding:5px 10px;font-size:12px;">
+                ${t.emoji} ${t.label}
+              </button>
+            `).join('')}
           </div>
         </div>
 
@@ -542,13 +1062,14 @@ function renderSetupView() {
         </div>
 
         <div class="card-soft text-xs text-secondary" style="padding:10px 12px;line-height:1.6;">
+          <div><strong>Không gian:</strong> ${setupRoomMode === 'community' ? 'Phòng cộng đồng (có Voice)' : setupRoomMode === 'private' ? 'Phòng riêng tư (mã mời + Voice)' : 'Cá nhân (yên tĩnh)'}</div>
           <div><strong>Chế độ:</strong> ${setupActivity === 'copy_notes' ? 'Chép bài trên lớp (50% XP, 100% giờ & streak)' : `Học môn ${escapeHtml(getSubjectById(setupSubjectId)?.name || '—')} (100% XP & giờ)`}</div>
           <div><strong>Ước tính XP:</strong> ~${estXp} XP (trong trần 8 hiệp/ngày &amp; 2.000 XP/ngày)</div>
-          <div><strong>Chống treo máy:</strong> Hết mỗi hiệp cần bấm xác nhận để tránh quên tắt máy.</div>
+          <div><strong>Chống treo máy:</strong> Hết mỗi hiệp cần bấm xác nhận để lưu giờ &amp; XP.</div>
         </div>
 
-        <button type="button" class="btn btn-primary btn-lg w-full" id="sr-enter-btn">
-          ${icon('play', 17)} Vào phòng tự học
+        <button type="button" class="btn btn-primary btn-lg w-full" id="sr-enter-btn" ${roomBusy ? 'disabled' : ''}>
+          ${icon('play', 17)} ${enterLabel}
         </button>
       </aside>
     </div>
@@ -593,6 +1114,9 @@ function renderSummaryView() {
 
 function renderActiveRoom() {
   const s = session;
+  const room = getActiveRoomObj();
+  const isPrivate = Boolean(room && !room.is_public);
+  const isOwner = Boolean(room && room.owner_id && room.owner_id === state.user?.id);
   const sub = s.subjectId ? getSubjectById(s.subjectId) : null;
   const actLabel = s.activityType === 'copy_notes' ? 'Chép bài trên lớp' : (sub?.name || 'Tự học');
   const totalSec = s.blockTotalSeconds || 1;
@@ -615,22 +1139,42 @@ function renderActiveRoom() {
           <button type="button" class="btn btn-ghost btn-sm" id="sr-exit-btn">
             ${icon('arrowLeft', 15)} Rời phòng
           </button>
+          ${room ? `
+            <span class="badge ${isPrivate ? 'badge-warning' : 'badge-info'}">
+              ${isPrivate ? `${icon('lock', 12)} ${escapeHtml(room.title)}` : `${icon('users', 12)} Cộng đồng`}
+            </span>
+          ` : ''}
           <span class="badge ${s.activityType === 'copy_notes' ? 'badge-warning' : 'badge-primary'}">
-            ${s.activityType === 'copy_notes' ? '📝 Chép bài trên lớp (50% XP)' : escapeHtml(actLabel)}
+            ${s.activityType === 'copy_notes' ? '📝 Chép bài (50% XP)' : escapeHtml(actLabel)}
           </span>
           ${s.goalNote ? `<span class="text-xs text-muted hide-mobile">• ${escapeHtml(s.goalNote)}</span>` : ''}
         </div>
 
         <div class="flex items-center gap-2 flex-wrap">
-          <button type="button" class="btn btn-secondary btn-sm" id="sr-toggle-roommode-btn" title="Chuyển chế độ Cá nhân / Cùng học">
-            ${icon(s.roomMode === 'together' ? 'users' : 'user', 14)}
-            <span class="hide-mobile">${s.roomMode === 'together' ? 'Cùng học' : 'Cá nhân'}</span>
-          </button>
+          ${isPrivate && isOwner ? `
+            <button type="button" class="btn btn-danger btn-sm" id="sr-close-private-btn">
+              ${icon('trash', 14)} Đóng phòng
+            </button>
+          ` : ''}
           <button type="button" class="btn-icon" id="sr-fullscreen-btn" title="${isFull ? 'Thoát toàn màn hình' : 'Toàn màn hình'}">
             ${icon(isFull ? 'minimize' : 'maximize', 17)}
           </button>
         </div>
       </header>
+
+      ${isPrivate ? `
+        <section class="sr-invite-banner">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs fw-700 text-muted">MÃ MỜI PHÒNG RIÊNG TƯ</span>
+            <span class="sr-invite-code">${escapeHtml(room.code)}</span>
+            <span class="badge badge-neutral">Tối đa ${room.max_members || 8} người</span>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-secondary btn-sm" id="sr-copy-code-btn">${icon('copy', 13)} Sao chép mã</button>
+            <button type="button" class="btn btn-primary btn-sm" id="sr-copy-link-btn">${icon('share', 13)} Sao chép link mời</button>
+          </div>
+        </section>
+      ` : ''}
 
       <!-- Overall Goal Progress Strip -->
       <section class="sr-progress-banner">
@@ -708,8 +1252,27 @@ function renderActiveRoom() {
           </div>
         </section>
 
-        <!-- Side Panel: Checklist + Optional Presence -->
+        <!-- Side Panel: Voice Dock + Peers + Checklist -->
         <aside class="flex-col gap-3">
+          ${room ? `
+            <div class="card sr-voice-dock" id="sr-voice-dock">
+              ${renderVoiceDockInner()}
+            </div>
+
+            <div class="card">
+              <div class="flex items-center justify-between mb-2">
+                <h3 class="section-title" style="font-size:14.5px;">${icon('users', 15)} ${isPrivate ? 'Thành viên phòng' : 'Đang cùng tự học'}</h3>
+                <span class="badge badge-success" id="sr-peers-count">${onlinePeers.length}</span>
+              </div>
+              <div class="flex-col gap-2" id="sr-peers-list">
+                ${renderPeersHtml()}
+              </div>
+              <div class="text-xs text-muted mt-2">
+                Vòng sáng xanh quanh avatar hiện khi bạn hoặc bạn bè đang nói. Không lộ email cá nhân.
+              </div>
+            </div>
+          ` : ''}
+
           <div class="card">
             <div class="flex items-center justify-between mb-2">
               <h3 class="section-title" style="font-size:14.5px;">Checklist buổi học</h3>
@@ -731,19 +1294,6 @@ function renderActiveRoom() {
               `).join('')}
             </div>
           </div>
-
-          ${s.roomMode === 'together' ? `
-            <div class="card">
-              <div class="flex items-center justify-between mb-2">
-                <h3 class="section-title" style="font-size:14.5px;">${icon('users', 15)} Đang cùng tự học</h3>
-                <span class="badge badge-success" id="sr-peers-count">${onlinePeers.length}</span>
-              </div>
-              <div class="flex-col gap-2" id="sr-peers-list">
-                ${renderPeersHtml()}
-              </div>
-              <div class="text-xs text-muted mt-2">Chỉ hiển thị tên &amp; môn đang học (không lộ email, không có chat để tránh xao nhãng).</div>
-            </div>
-          ` : ''}
         </aside>
       </div>
     </div>
@@ -773,7 +1323,45 @@ export function bindStudyRoomEvents() {
     return;
   }
 
+  // Handle deep-link invite code `#/study-room/<CODE>`
+  const inviteParam = (state.routeParam || '').trim().toUpperCase();
+  if (inviteParam && inviteParam !== lastHandledInviteParam) {
+    lastHandledInviteParam = inviteParam;
+    joinCodeInput = inviteParam;
+    setupRoomMode = 'private';
+    privateSubTab = 'join';
+    if (!session) {
+      saveState();
+      triggerRender();
+      return;
+    }
+    showToast(`Bạn nhận được mã mời "${inviteParam}". Hãy rời phòng hiện tại nếu muốn chuyển sang phòng đó.`, 'info', 5200);
+  }
+
   if (!session) {
+    fetchLobbyRoomInfo();
+
+    document.getElementById('sr-rejoin-room-btn')?.addEventListener('click', () => {
+      if (!myServerRoom) return;
+      summaryData = null;
+      session = buildLocalSession(myServerRoom);
+      saveState();
+      if (setupTrack && setupTrack !== 'off') setAmbientTrack(setupTrack);
+      syncPresenceConnection();
+      triggerRender();
+    });
+
+    document.getElementById('sr-leave-server-room-btn')?.addEventListener('click', async () => {
+      try {
+        await db.leaveStudyRoom();
+        myServerRoom = null;
+        showToast('Đã rời phòng học cũ.', 'info');
+        triggerRender();
+      } catch (err) {
+        showToast(err.message || 'Không rời được phòng cũ.', 'error');
+      }
+    });
+
     document.querySelectorAll('[data-sr-goal]').forEach((btn) => {
       btn.addEventListener('click', () => {
         setupGoalMins = Number(btn.dataset.srGoal) || 60;
@@ -782,8 +1370,7 @@ export function bindStudyRoomEvents() {
       });
     });
     document.getElementById('sr-goal-input')?.addEventListener('change', (e) => {
-      const val = Math.min(360, Math.max(60, Math.round(Number(e.target.value) || 60)));
-      setupGoalMins = val;
+      setupGoalMins = Math.min(360, Math.max(60, Math.round(Number(e.target.value) || 60)));
       saveState();
       triggerRender();
     });
@@ -828,10 +1415,25 @@ export function bindStudyRoomEvents() {
     });
     document.querySelectorAll('[data-sr-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        setupRoomMode = btn.dataset.srMode === 'together' ? 'together' : 'solo';
+        setupRoomMode = normalizeSetupMode(btn.dataset.srMode);
         saveState();
         triggerRender();
       });
+    });
+    document.querySelectorAll('[data-sr-ptab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        privateSubTab = btn.dataset.srPtab === 'join' ? 'join' : 'create';
+        triggerRender();
+      });
+    });
+    document.getElementById('sr-private-title')?.addEventListener('input', (e) => {
+      privateTitle = e.target.value;
+    });
+    document.getElementById('sr-private-max')?.addEventListener('change', (e) => {
+      privateMaxMembers = Math.min(12, Math.max(2, Math.round(Number(e.target.value) || 6)));
+    });
+    document.getElementById('sr-join-code')?.addEventListener('input', (e) => {
+      joinCodeInput = e.target.value.toUpperCase();
     });
     document.querySelectorAll('[data-sr-track]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -845,35 +1447,9 @@ export function bindStudyRoomEvents() {
       saveState();
     });
     document.getElementById('sr-enter-btn')?.addEventListener('click', () => {
-      const plan = buildStudyPlan(setupGoalMins, setupFocusMins, setupBreakMins);
-      const firstMins = plan.focusBlocks[0];
-      summaryData = null;
-      session = {
-        goalMinutes: plan.goalMinutes,
-        focusMinutes: plan.focusMinutes,
-        breakMinutes: plan.breakMinutes,
-        focusBlocks: plan.focusBlocks,
-        blockIndex: 0,
-        completedBlocks: 0,
-        completedFocusMinutes: 0,
-        xpEarnedSession: 0,
-        phase: 'focus',
-        blockTotalSeconds: firstMins * 60,
-        remainingSeconds: firstMins * 60,
-        running: false,
-        awaitingConfirm: false,
-        endAt: 0,
-        serverSessionId: null,
-        activityType: setupActivity,
-        subjectId: setupActivity === 'copy_notes' ? null : (setupSubjectId || state.subjects[0]?.id || null),
-        roomMode: setupRoomMode,
-        goalNote: setupGoalNote.trim(),
-        startedSessionAt: new Date().toISOString(),
-      };
-      saveState();
-      if (setupTrack && setupTrack !== 'off') setAmbientTrack(setupTrack);
-      syncPresenceConnection();
-      triggerRender();
+      if (setupRoomMode === 'community') enterWithRoomFlow('community');
+      else if (setupRoomMode === 'private') enterWithRoomFlow(privateSubTab === 'join' ? 'private-join' : 'private-create');
+      else enterWithRoomFlow('solo');
     });
     return;
   }
@@ -895,6 +1471,49 @@ export function bindStudyRoomEvents() {
     }
   }
   syncPresenceConnection();
+  bindVoiceDockButtons();
+
+  const room = getActiveRoomObj();
+  if (room && !room.is_public) {
+    document.getElementById('sr-copy-code-btn')?.addEventListener('click', () => {
+      copyText(room.code, `Đã sao chép mã phòng: ${room.code}`);
+    });
+    document.getElementById('sr-copy-link-btn')?.addEventListener('click', () => {
+      copyText(getInviteUrl(room.code), 'Đã sao chép link mời bạn bè!');
+    });
+    document.getElementById('sr-close-private-btn')?.addEventListener('click', async () => {
+      const ok = await confirmDialog({
+        title: 'Đóng phòng riêng tư này?',
+        message: 'Tất cả thành viên đang trong phòng sẽ rời phòng & ngắt Voice.',
+        confirmText: 'Đóng phòng',
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        if (presenceHandle) {
+          await presenceHandle.broadcastClosed(getPublicDisplayName(state.user));
+        }
+        const res = await db.closePrivateStudyRoom(room.id);
+        if (!res?.ok) {
+          showToast(res?.error || 'Không đóng được phòng.', 'error');
+          return;
+        }
+        stopTick();
+        stopAmbient();
+        leaveVoice();
+        leavePresence();
+        if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+        session = null;
+        myServerRoom = null;
+        roomInfoLoadedFor = '';
+        saveState();
+        showToast('Đã đóng phòng riêng tư.', 'info');
+        triggerRender();
+      } catch (err) {
+        showToast(err.message || 'Lỗi đóng phòng.', 'error');
+      }
+    });
+  }
 
   document.getElementById('sr-toggle-btn')?.addEventListener('click', handleStartOrPause);
   document.getElementById('sr-confirm-block-btn')?.addEventListener('click', handleConfirmCompletedBlock);
@@ -924,24 +1543,27 @@ export function bindStudyRoomEvents() {
     const ok = await confirmDialog({
       title: 'Rời phòng tự học?',
       message: session.completedBlocks > 0
-        ? `Bạn đã hoàn thành ${session.completedBlocks} hiệp (${session.completedFocusMinutes} phút đã lưu). Hiệp đang chạy chưa xong sẽ hủy.`
-        : 'Phiên đang chạy chưa hoàn thành hiệp nào nên sẽ không được cộng giờ/XP.',
+        ? `Bạn đã hoàn thành ${session.completedBlocks} hiệp (${session.completedFocusMinutes} phút đã lưu). Hiệp đang chạy chưa xong sẽ hủy${isVoiceActiveInRoom(room?.id) ? ' và ngắt Voice' : ''}.`
+        : `Phiên đang chạy chưa hoàn thành hiệp nào nên sẽ không được cộng giờ/XP${room ? ' và sẽ rời khỏi phòng hiện tại' : ''}.`,
       confirmText: 'Rời phòng',
     });
     if (!ok) return;
     stopTick();
     stopAmbient();
+    leaveVoice();
     leavePresence();
+    if (room) {
+      try {
+        await db.leaveStudyRoom();
+      } catch {
+        // ignore
+      }
+    }
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     session = null;
+    myServerRoom = null;
+    roomInfoLoadedFor = '';
     saveState();
-    triggerRender();
-  });
-
-  document.getElementById('sr-toggle-roommode-btn')?.addEventListener('click', () => {
-    session.roomMode = session.roomMode === 'together' ? 'solo' : 'together';
-    saveState();
-    syncPresenceConnection();
     triggerRender();
   });
 

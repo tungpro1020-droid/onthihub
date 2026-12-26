@@ -416,6 +416,18 @@ body.in-exam-room .app-atmosphere {
   backdrop-filter: blur(14px) saturate(125%);
   -webkit-backdrop-filter: blur(14px) saturate(125%);
 }
+[data-season="tet"][data-theme="dark"] .card,
+[data-season="tet"][data-theme="dark"] .sidebar {
+  background: rgba(34, 15, 21, 0.58);
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+}
+[data-season="tet"][data-theme="light"] .card,
+[data-season="tet"][data-theme="light"] .sidebar {
+  background: rgba(255, 250, 243, 0.72);
+  backdrop-filter: blur(14px) saturate(125%);
+  -webkit-backdrop-filter: blur(14px) saturate(125%);
+}
 [data-season="aurora"][data-theme="dark"] .card,
 [data-season="aurora"][data-theme="dark"] .sidebar {
   background: rgba(14, 21, 44, 0.56);
@@ -429,12 +441,15 @@ body.in-exam-room .app-atmosphere {
   -webkit-backdrop-filter: blur(14px) saturate(125%);
 }
 [data-season="noel"] .quick-action-tile,
+[data-season="tet"] .quick-action-tile,
 [data-season="aurora"] .quick-action-tile,
 [data-season="noel"] .user-card,
+[data-season="tet"] .user-card,
 [data-season="aurora"] .user-card {
   background: color-mix(in srgb, var(--surface) 48%, transparent);
 }
 [data-season="noel"] .question-card,
+[data-season="tet"] .question-card,
 [data-season="aurora"] .question-card {
   background: color-mix(in srgb, var(--surface) 90%, transparent);
 }
@@ -617,6 +632,18 @@ body.in-exam-room .app-atmosphere {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+  [data-season="tet"][data-theme="dark"] .card,
+  [data-season="tet"][data-theme="dark"] .sidebar {
+    background: rgba(34, 15, 21, 0.88);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  [data-season="tet"][data-theme="light"] .card,
+  [data-season="tet"][data-theme="light"] .sidebar {
+    background: rgba(255, 250, 243, 0.90);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
   [data-season="aurora"][data-theme="dark"] .card,
   [data-season="aurora"][data-theme="dark"] .sidebar {
     background: rgba(14, 21, 44, 0.86);
@@ -630,8 +657,10 @@ body.in-exam-room .app-atmosphere {
     -webkit-backdrop-filter: none;
   }
   [data-season="noel"] .quick-action-tile,
+  [data-season="tet"] .quick-action-tile,
   [data-season="aurora"] .quick-action-tile,
   [data-season="noel"] .user-card,
+  [data-season="tet"] .user-card,
   [data-season="aurora"] .user-card {
     background: var(--bg);
   }

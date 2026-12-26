@@ -1,8 +1,8 @@
 /**
  * Seasonal Atmosphere module for ÔnThiHub
- * - Manages gentle snowfall canvas in Noel mode (0% CPU when switched off!)
+ * - Manages gentle snowfall (Noel), peach/apricot blossom petals (Tết), & drifting orbs (Aurora)
  * - Renders floating subject symbols & animated Aurora orbs on Auth page
- * - Renders compact Season Switcher popover (Noel / Aurora / Classic)
+ * - Renders compact Season Switcher popover (Noel / Tết / Aurora / Classic)
  */
 import { icon } from '../icons.js';
 import { escapeHtml } from '../math.js';
@@ -11,9 +11,24 @@ import { pointer } from './interactions.js';
 
 export const SEASON_OPTIONS = [
   { id: 'noel', emoji: '🎄', label: 'Noel ấm áp', desc: 'Tuyết rơi nhẹ, đỏ – xanh thông – vàng kim' },
+  { id: 'tet', emoji: '🌸', label: 'Mùa Xuân · Tết', desc: 'Hoa đào – mai vàng rơi nhẹ, đỏ son ấm áp' },
   { id: 'aurora', emoji: '✨', label: 'Đa sắc Aurora', desc: 'Gradient trôi chậm & biểu tượng bay' },
   { id: 'classic', emoji: '📘', label: 'Tối giản', desc: 'Giao diện học thuật tập trung cao' },
 ];
+
+export const TET_BLOSSOM_SVG = `
+  <svg class="tet-blossom" viewBox="0 0 32 32" aria-hidden="true">
+    <g transform="translate(16 16)">
+      <ellipse cx="0" cy="-7.2" rx="4.2" ry="6.2" fill="#FDA4AF" transform="rotate(0)"/>
+      <ellipse cx="0" cy="-7.2" rx="4.2" ry="6.2" fill="#FB7185" transform="rotate(72)"/>
+      <ellipse cx="0" cy="-7.2" rx="4.2" ry="6.2" fill="#FDA4AF" transform="rotate(144)"/>
+      <ellipse cx="0" cy="-7.2" rx="4.2" ry="6.2" fill="#FB7185" transform="rotate(216)"/>
+      <ellipse cx="0" cy="-7.2" rx="4.2" ry="6.2" fill="#FDA4AF" transform="rotate(288)"/>
+      <circle cx="0" cy="0" r="3.4" fill="#FBBF24"/>
+      <circle cx="0" cy="0" r="1.4" fill="#B45309"/>
+    </g>
+  </svg>
+`;
 
 export const SANTA_HAT_SVG = `
   <svg class="santa-hat" viewBox="0 0 36 32" aria-hidden="true">
@@ -55,14 +70,19 @@ const LATEX_FLOATS = [
 
 export function renderAuthAtmosphere() {
   const isNoel = state.season === 'noel';
+  const isTet = state.season === 'tet';
   const isDark = state.theme === 'dark';
-  const colorPalette = isNoel
+  const colorPalette = isTet
     ? (isDark
-      ? ['#FDA4AF', '#6EE7B7', '#FCD34D', '#7DD3FC', '#FB7185', '#34D399']
-      : ['#BE123C', '#0F766E', '#B45309', '#0369A1', '#D9264B', '#15803D'])
-    : (isDark
-      ? ['#A5B4FC', '#67E8F9', '#F9A8D4', '#C4B5FD', '#6EE7B7', '#FCD34D']
-      : ['#4338CA', '#0E7490', '#BE185D', '#6D28D9', '#047857', '#B45309']);
+      ? ['#FDA4AF', '#FCD34D', '#FB7185', '#FDE68A', '#F9A8D4', '#FDBA74']
+      : ['#C81E3A', '#B45309', '#BE185D', '#D97706', '#DC2626', '#9F1239'])
+    : isNoel
+      ? (isDark
+        ? ['#FDA4AF', '#6EE7B7', '#FCD34D', '#7DD3FC', '#FB7185', '#34D399']
+        : ['#BE123C', '#0F766E', '#B45309', '#0369A1', '#D9264B', '#15803D'])
+      : (isDark
+        ? ['#A5B4FC', '#67E8F9', '#F9A8D4', '#C4B5FD', '#6EE7B7', '#FCD34D']
+        : ['#4338CA', '#0E7490', '#BE185D', '#6D28D9', '#047857', '#B45309']);
 
   return `
     <div class="aurora-bg" aria-hidden="true">
@@ -128,7 +148,7 @@ export function renderSeasonPicker(idSuffix = 'main') {
           <span style="font-size:16px;line-height:1;">${motionOn ? '✨' : '⏸️'}</span>
           <div style="flex:1;min-width:0;">
             <div class="season-option-title">Hiệu ứng chuyển động: ${motionOn ? 'Bật' : 'Tắt'}</div>
-            <div class="season-option-desc">${motionOn ? 'Tuyết/hạt sáng, Aurora & công thức bay' : 'Chế độ tĩnh, tiết kiệm pin'}</div>
+            <div class="season-option-desc">${motionOn ? 'Tuyết/hoa rơi, Aurora & công thức bay' : 'Chế độ tĩnh, tiết kiệm pin'}</div>
           </div>
         </button>
       </div>
@@ -234,6 +254,9 @@ function sizeCanvas() {
     vx: (Math.random() - 0.5) * 0.45,
     wobble: Math.random() * Math.PI * 2,
     wobbleSpeed: 0.012 + Math.random() * 0.02,
+    rot: Math.random() * Math.PI * 2,
+    rotSpeed: (Math.random() - 0.5) * 0.04,
+    isMai: Math.random() < 0.42, // Tết: ~42% golden hoa mai, ~58% pink hoa đào
     gold: Math.random() < 0.25,
     alpha: 0.50 + Math.random() * 0.45,
     hue: ['#A5B4FC', '#67E8F9', '#F9A8D4', '#C4B5FD', '#FCD34D'][Math.floor(Math.random() * 5)],
@@ -251,7 +274,7 @@ function stopSnow() {
 }
 
 function tickSnow() {
-  if ((state.season !== 'noel' && state.season !== 'aurora') || state.motion === 'off') {
+  if ((state.season !== 'noel' && state.season !== 'tet' && state.season !== 'aurora') || state.motion === 'off') {
     stopSnow();
     return;
   }
@@ -259,12 +282,14 @@ function tickSnow() {
   const h = window.innerHeight;
   const isLight = state.theme === 'light';
   const isNoel = state.season === 'noel';
+  const isTet = state.season === 'tet';
 
   ctx.clearRect(0, 0, w, h);
   for (const f of flakes) {
     f.wobble += f.wobbleSpeed;
-    f.x += f.vx + Math.sin(f.wobble) * (isNoel ? 0.42 : 0.32);
-    f.y += isNoel ? f.vy : -f.vy * 0.42;
+    f.rot += f.rotSpeed;
+    f.x += f.vx + Math.sin(f.wobble) * (isTet ? 0.68 : isNoel ? 0.42 : 0.32);
+    f.y += isTet ? f.vy * 0.88 : isNoel ? f.vy : -f.vy * 0.42;
 
     // Gentle breeze push away from mouse cursor
     if (pointer.active) {
@@ -278,15 +303,33 @@ function tickSnow() {
       }
     }
 
-    if (isNoel && f.y > h + 8) {
-      f.y = -8;
+    if ((isNoel || isTet) && f.y > h + 14) {
+      f.y = -12;
       f.x = Math.random() * w;
-    } else if (!isNoel && f.y < -8) {
+    } else if (!isNoel && !isTet && f.y < -8) {
       f.y = h + 8;
       f.x = Math.random() * w;
     }
-    if (f.x > w + 8) f.x = -8;
-    if (f.x < -8) f.x = w + 8;
+    if (f.x > w + 14) f.x = -12;
+    if (f.x < -14) f.x = w + 12;
+
+    if (isTet) {
+      // Soft swaying Vietnamese hoa đào (pink) & hoa mai (golden) petals
+      const rx = f.r * 2.1;
+      const ry = f.r * 1.15 * (0.65 + 0.35 * Math.abs(Math.sin(f.wobble)));
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.rotate(f.rot);
+      ctx.globalAlpha = isLight ? f.alpha * 0.72 : f.alpha * 0.86;
+      ctx.fillStyle = f.isMai
+        ? (isLight ? '#F59E0B' : '#FCD34D')
+        : (isLight ? '#F472B6' : '#FDA4AF');
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      continue;
+    }
 
     const pulse = isNoel ? 1 : (0.55 + 0.45 * Math.sin(f.wobble * 2));
     ctx.beginPath();
@@ -312,7 +355,7 @@ function tickSnow() {
 export function syncSnowCanvas() {
   const inExam = Boolean(state.user && state.route === 'exam' && state.activeExam && !state.activeExam.submitted);
   document.body.classList.toggle('in-exam-room', inExam);
-  const activeSeason = state.season === 'noel' || state.season === 'aurora';
+  const activeSeason = state.season === 'noel' || state.season === 'tet' || state.season === 'aurora';
   // Gói 3: disable continuous particle canvas on phones (< 768px) for zero lag; desktop/laptop untouched!
   if (!activeSeason || state.motion === 'off' || isPhoneViewport()) {
     stopSnow();

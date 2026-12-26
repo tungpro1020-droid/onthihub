@@ -4,6 +4,7 @@ import {
   renderSeasonPicker,
   renderTopbarLights,
   SANTA_HAT_SVG,
+  TET_BLOSSOM_SVG,
 } from './atmosphere.js';
 import * as db from '../db.js';
 import { getTierByXp, renderCfHandle } from '../gamification.js';
@@ -61,7 +62,7 @@ export function renderShell(innerHtml, animateEnter = true) {
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
       <aside class="sidebar" id="app-sidebar" aria-label="Điều hướng chính">
         <a href="#/dashboard" class="sidebar-brand">
-          <div class="brand-mark">${SANTA_HAT_SVG}${icon('grad', 22)}</div>
+          <div class="brand-mark">${SANTA_HAT_SVG}${TET_BLOSSOM_SVG}${icon('grad', 22)}</div>
           <div>
             <div class="brand-name">ÔnThiHub</div>
             <div class="brand-tag">Ôn thi thông minh</div>

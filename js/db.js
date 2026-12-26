@@ -1042,18 +1042,218 @@ export async function completePomodoroSession(sessionId, minutes, opts = {}) {
   };
 }
 
-export function joinStudyRoomPresence(initialPayload, onSync) {
+// ---- STUDY ROOMS (COMMUNITY + PRIVATE + SINGLE-ROOM LOCK) ----
+const DEMO_ROOMS_KEY = 'onthihub_demo_study_rooms_v1';
+
+function readDemoRooms() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DEMO_ROOMS_KEY) || 'null');
+    if (raw && Array.isArray(raw.rooms) && raw.members) return raw;
+  } catch {
+    // ignore
+  }
+  return {
+    rooms: [{
+      id: 'community',
+      code: 'PUBLIC',
+      title: 'Phòng học cộng đồng',
+      subject_id: null,
+      owner_id: null,
+      is_public: true,
+      max_members: 500,
+      is_active: true,
+      created_at: new Date().toISOString(),
+    }],
+    members: {},
+  };
+}
+
+function writeDemoRooms(store) {
+  try {
+    localStorage.setItem(DEMO_ROOMS_KEY, JSON.stringify(store));
+  } catch {
+    // ignore
+  }
+}
+
+function makeDemoCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 6; i += 1) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
+
+function formatDemoRoom(store, room, uidStr) {
+  const count = Object.values(store.members).filter((m) => m.room_id === room.id).length;
+  return {
+    ...room,
+    is_owner: Boolean(room.owner_id && room.owner_id === uidStr),
+    member_count: count,
+  };
+}
+
+export async function getCommunityStudyRoomInfo() {
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('get_community_study_room_info');
+    if (error) throw new Error(error.message);
+    return data;
+  }
+  const store = readDemoRooms();
+  const comm = store.rooms.find((r) => r.id === 'community') || store.rooms[0];
+  return formatDemoRoom(store, comm, 'demo');
+}
+
+export async function getMyStudyRoom() {
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('get_my_study_room');
+    if (error) throw new Error(error.message);
+    return data || null;
+  }
+  const user = await getCurrentUser();
+  if (!user) return null;
+  const store = readDemoRooms();
+  const mem = store.members[user.id];
+  if (!mem) return null;
+  const room = store.rooms.find((r) => r.id === mem.room_id && r.is_active);
+  if (!room) return null;
+  return { room: formatDemoRoom(store, room, user.id), joined_at: mem.joined_at };
+}
+
+export async function createPrivateStudyRoom({ title, subjectId = null, maxMembers = 8, forceSwitch = false }) {
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('create_private_study_room', {
+      p_title: String(title || '').trim(),
+      p_subject_id: subjectId || null,
+      p_max_members: Number(maxMembers) || 8,
+      p_force_switch: Boolean(forceSwitch),
+    });
+    if (error) throw new Error(error.message);
+    return data;
+  }
+  const user = await getCurrentUser();
+  const cleanTitle = String(title || '').trim();
+  if (cleanTitle.length < 2 || cleanTitle.length > 80) {
+    return { ok: false, error: 'Tên phòng cần từ 2 đến 80 ký tự.' };
+  }
+  const store = readDemoRooms();
+  const currMem = store.members[user.id];
+  const currRoom = currMem ? store.rooms.find((r) => r.id === currMem.room_id && r.is_active) : null;
+  if (currRoom && !forceSwitch) {
+    return {
+      ok: false,
+      needs_switch: true,
+      current_room_code: currRoom.code,
+      current_room_title: currRoom.title,
+      target_room_title: cleanTitle,
+    };
+  }
+  store.rooms = store.rooms.filter((r) => r.is_public || r.owner_id !== user.id);
+  const code = makeDemoCode();
+  const newRoom = {
+    id: `sr-${uid('rm')}`,
+    code,
+    title: cleanTitle,
+    subject_id: subjectId || null,
+    owner_id: user.id,
+    is_public: false,
+    max_members: Math.min(12, Math.max(2, Number(maxMembers) || 8)),
+    is_active: true,
+    created_at: new Date().toISOString(),
+  };
+  store.rooms.push(newRoom);
+  store.members[user.id] = { room_id: newRoom.id, joined_at: new Date().toISOString() };
+  writeDemoRooms(store);
+  return { ok: true, room: formatDemoRoom(store, newRoom, user.id) };
+}
+
+export async function joinStudyRoomByCode(code, forceSwitch = false) {
+  const cleanCode = String(code || '').trim().replace(/^SR-/i, '').toUpperCase();
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('join_study_room_by_code', {
+      p_code: cleanCode,
+      p_force_switch: Boolean(forceSwitch),
+    });
+    if (error) throw new Error(error.message);
+    return data;
+  }
+  const user = await getCurrentUser();
+  const store = readDemoRooms();
+  const target = store.rooms.find((r) => r.code === cleanCode && r.is_active);
+  if (!target) {
+    return { ok: false, error: `Không tìm thấy phòng học với mã "${cleanCode}" hoặc phòng đã đóng.` };
+  }
+  const currMem = store.members[user.id];
+  const currRoom = currMem ? store.rooms.find((r) => r.id === currMem.room_id && r.is_active) : null;
+  if (currRoom && currRoom.id !== target.id && !forceSwitch) {
+    return {
+      ok: false,
+      needs_switch: true,
+      current_room_code: currRoom.code,
+      current_room_title: currRoom.title,
+      target_room_code: target.code,
+      target_room_title: target.title,
+    };
+  }
+  store.members[user.id] = { room_id: target.id, joined_at: new Date().toISOString() };
+  writeDemoRooms(store);
+  return { ok: true, room: formatDemoRoom(store, target, user.id) };
+}
+
+export async function leaveStudyRoom() {
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('leave_study_room');
+    if (error) throw new Error(error.message);
+    return data;
+  }
+  const user = await getCurrentUser();
+  const store = readDemoRooms();
+  if (user) delete store.members[user.id];
+  writeDemoRooms(store);
+  return { ok: true };
+}
+
+export async function closePrivateStudyRoom(roomId) {
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('close_private_study_room', { p_room_id: roomId });
+    if (error) throw new Error(error.message);
+    return data;
+  }
+  const user = await getCurrentUser();
+  const store = readDemoRooms();
+  const before = store.rooms.length;
+  store.rooms = store.rooms.filter((r) => !(r.id === roomId && r.owner_id === user.id && !r.is_public));
+  if (store.rooms.length === before) {
+    return { ok: false, error: 'Bạn không phải chủ phòng hoặc phòng đã đóng.' };
+  }
+  for (const uidKey of Object.keys(store.members)) {
+    if (store.members[uidKey].room_id === roomId) delete store.members[uidKey];
+  }
+  writeDemoRooms(store);
+  return { ok: true, closed: true };
+}
+
+export function joinStudyRoomPresence(roomIdOrPayload, payloadOrCb, maybeCb) {
+  // Supports both joinStudyRoomPresence(roomId, payload, onSync) and legacy 2-arg call
+  const hasRoomArg = typeof roomIdOrPayload === 'string';
+  const roomId = hasRoomArg ? (roomIdOrPayload || 'community') : 'community';
+  const initialPayload = hasRoomArg ? payloadOrCb : roomIdOrPayload;
+  const onSync = hasRoomArg ? maybeCb : payloadOrCb;
+
   if (mode !== 'supabase' || !supabaseClient || !initialPayload?.user_id) {
     if (typeof onSync === 'function') onSync([]);
     return {
       update: () => {},
+      broadcastClosed: () => {},
       leave: () => {},
     };
   }
 
   let current = { ...initialPayload };
-  const channel = supabaseClient.channel('study-room:lobby', {
-    config: { presence: { key: String(initialPayload.user_id) } },
+  const channel = supabaseClient.channel(`study-room:${roomId}`, {
+    config: {
+      broadcast: { self: false },
+      presence: { key: String(initialPayload.user_id) },
+    },
   });
 
   const emitList = () => {
@@ -1070,10 +1270,16 @@ export function joinStudyRoomPresence(initialPayload, onSync) {
 
   channel
     .on('presence', { event: 'sync' }, emitList)
+    .on('broadcast', { event: 'room_closed' }, (msg) => {
+      if (typeof initialPayload.onRoomClosed === 'function') {
+        initialPayload.onRoomClosed(msg?.payload || {});
+      }
+    })
     .subscribe(async (status) => {
       if (status === 'SUBSCRIBED') {
         try {
-          await channel.track(current);
+          const { onRoomClosed, ...cleanPayload } = current;
+          await channel.track(cleanPayload);
         } catch {
           // ignore transient realtime failure
         }
@@ -1084,12 +1290,86 @@ export function joinStudyRoomPresence(initialPayload, onSync) {
     update: async (patch) => {
       current = { ...current, ...patch };
       try {
-        await channel.track(current);
+        const { onRoomClosed, ...cleanPayload } = current;
+        await channel.track(cleanPayload);
+      } catch {
+        // ignore
+      }
+    },
+    broadcastClosed: async (byName = '') => {
+      try {
+        await channel.send({
+          type: 'broadcast',
+          event: 'room_closed',
+          payload: { by: byName },
+        });
       } catch {
         // ignore
       }
     },
     leave: () => {
+      try {
+        channel.untrack();
+        supabaseClient.removeChannel(channel);
+      } catch {
+        // ignore
+      }
+    },
+  };
+}
+
+export function createVoiceSignalChannel(roomId, userId, { onSignal, onPresenceSync, onSubscribed } = {}) {
+  if (mode !== 'supabase' || !supabaseClient || !roomId || !userId) {
+    return null;
+  }
+
+  const channel = supabaseClient.channel(`study-voice:${roomId}`, {
+    config: {
+      broadcast: { self: false },
+      presence: { key: String(userId) },
+    },
+  });
+
+  channel
+    .on('broadcast', { event: 'signal' }, ({ payload }) => {
+      if (typeof onSignal === 'function' && payload) onSignal(payload);
+    })
+    .on('presence', { event: 'sync' }, () => {
+      if (typeof onPresenceSync !== 'function') return;
+      const raw = channel.presenceState() || {};
+      const peers = [];
+      for (const key of Object.keys(raw)) {
+        const entries = raw[key];
+        if (Array.isArray(entries) && entries[0]) peers.push(entries[0]);
+      }
+      onPresenceSync(peers);
+    })
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED' && typeof onSubscribed === 'function') {
+        onSubscribed();
+      }
+    });
+
+  return {
+    trackState: async (payload) => {
+      try {
+        await channel.track(payload);
+      } catch {
+        // ignore
+      }
+    },
+    sendSignal: async (payload) => {
+      try {
+        await channel.send({
+          type: 'broadcast',
+          event: 'signal',
+          payload,
+        });
+      } catch {
+        // ignore
+      }
+    },
+    close: () => {
       try {
         channel.untrack();
         supabaseClient.removeChannel(channel);

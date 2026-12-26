@@ -3,6 +3,7 @@ import {
   renderAuthAtmosphere,
   renderSeasonPicker,
   SANTA_HAT_SVG,
+  TET_BLOSSOM_SVG,
 } from '../components/atmosphere.js';
 import { APP_CONFIG } from '../config.js';
 import * as db from '../db.js';
@@ -31,7 +32,7 @@ export function renderAuthView() {
       ${renderAuthAtmosphere()}
       <section class="auth-hero">
         <div class="auth-hero-brand">
-          <div class="brand-mark">${SANTA_HAT_SVG}${icon('grad', 22)}</div>
+          <div class="brand-mark">${SANTA_HAT_SVG}${TET_BLOSSOM_SVG}${icon('grad', 22)}</div>
           <div>
             <div class="brand-name" style="font-size:20px;">ÔnThiHub</div>
             <div class="brand-tag">Nền tảng ôn thi đa môn</div>
@@ -39,7 +40,7 @@ export function renderAuthView() {
         </div>
 
         <div class="auth-hero-content">
-          <div class="festive-banner-chip">🎄 Chúc bạn mùa Noel an lành & bứt phá điểm thi!</div>
+          <div class="festive-banner-chip">${state.season === 'tet' ? '🌸 Chúc mừng năm mới — Vạn sự như ý, bứt phá điểm thi!' : '🎄 Chúc bạn mùa Noel an lành & bứt phá điểm thi!'}</div>
           <div class="auth-eyebrow">${icon('sparkles', 14)} Hỗ trợ công thức Toán - Lý - Hóa (LaTeX)</div>
           <h1 class="auth-hero-title">
             Ôn thi hiệu quả hơn, <span class="gradient-text">bứt phá điểm số</span> mỗi ngày.

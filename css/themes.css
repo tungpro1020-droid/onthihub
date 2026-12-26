@@ -1,6 +1,6 @@
 /* =====================================================================
  * ÔnThiHub Seasonal Themes & Ambient Animations
- * Modes: data-season="noel" | "aurora" | "classic"
+ * Modes: data-season="noel" | "tet" | "aurora" | "classic"
  * Works seamlessly in BOTH data-theme="light" and data-theme="dark"
  * ===================================================================== */
 
@@ -16,6 +16,7 @@
   transition: opacity 400ms var(--ease-out);
 }
 [data-season="noel"] .atmosphere-canvas,
+[data-season="tet"] .atmosphere-canvas,
 [data-season="aurora"] .atmosphere-canvas {
   opacity: 0.92;
 }
@@ -23,10 +24,20 @@
   opacity: 0 !important;
 }
 body.in-exam-room[data-season="noel"] .atmosphere-canvas,
+body.in-exam-room[data-season="tet"] .atmosphere-canvas,
 body.in-exam-room[data-season="aurora"] .atmosphere-canvas,
 html[data-season="noel"] body.in-exam-room .atmosphere-canvas,
+html[data-season="tet"] body.in-exam-room .atmosphere-canvas,
 html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
   opacity: 0.16;
+}
+body.in-study-room[data-season="noel"] .atmosphere-canvas,
+body.in-study-room[data-season="tet"] .atmosphere-canvas,
+body.in-study-room[data-season="aurora"] .atmosphere-canvas,
+html[data-season="noel"] body.in-study-room .atmosphere-canvas,
+html[data-season="tet"] body.in-study-room .atmosphere-canvas,
+html[data-season="aurora"] body.in-study-room .atmosphere-canvas {
+  opacity: 0.28;
 }
 
 /* ---- AURORA THEME (VIBRANT MULTICOLOR YEAR-ROUND) ---- */
@@ -107,7 +118,52 @@ html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
   --aurora-4: rgba(5, 150, 105, 0.24);
 }
 
-/* ---- SUBTLE FESTIVE FAIRY LIGHTS ON TOPBAR (NOEL ONLY) ---- */
+/* ---- TET / SPRING THEME (HOA ĐÀO, MAI VÀNG & ĐỎ SON) ---- */
+[data-season="tet"] {
+  --primary: #D63031;
+  --primary-hover: #B91C1C;
+  --primary-soft: rgba(214, 48, 49, 0.11);
+  --primary-border: rgba(214, 48, 49, 0.30);
+  --primary-text: #B91C1C;
+  --accent-violet: #D97706;
+  --gradient-brand: linear-gradient(135deg, #D63031 0%, #EA580C 52%, #F59E0B 100%);
+  --shadow-primary: 0 10px 26px -6px rgba(214, 48, 49, 0.44);
+  --aurora-1: rgba(244, 63, 94, 0.20);
+  --aurora-2: rgba(251, 191, 36, 0.24);
+  --aurora-3: rgba(251, 113, 133, 0.20);
+  --aurora-4: rgba(249, 115, 22, 0.16);
+}
+[data-season="tet"][data-theme="light"] {
+  --bg: #FFF9F2;
+  --bg-subtle: #FDEFE2;
+  --surface: #FFFFFF;
+  --surface-elevated: #FFFDF8;
+  --surface-glass: rgba(255, 250, 243, 0.82);
+  --border: #F1DCC8;
+  --border-strong: #E4C3A3;
+  --primary-text: #B91C1C;
+}
+[data-season="tet"][data-theme="dark"] {
+  --bg: #180A0E;
+  --bg-subtle: #241016;
+  --surface: #261218;
+  --surface-elevated: #31171F;
+  --surface-glass: rgba(34, 15, 21, 0.78);
+  --border: rgba(253, 186, 116, 0.16);
+  --border-strong: rgba(251, 191, 36, 0.30);
+  --primary: #FB7185;
+  --primary-hover: #FDA4AF;
+  --primary-soft: rgba(251, 113, 133, 0.16);
+  --primary-border: rgba(253, 164, 175, 0.36);
+  --primary-text: #FECDD3;
+  --gradient-brand: linear-gradient(135deg, #E11D48 0%, #EA580C 50%, #FBBF24 100%);
+  --aurora-1: rgba(225, 29, 72, 0.30);
+  --aurora-2: rgba(251, 191, 36, 0.28);
+  --aurora-3: rgba(251, 113, 133, 0.26);
+  --aurora-4: rgba(249, 115, 22, 0.20);
+}
+
+/* ---- SUBTLE FESTIVE FAIRY LIGHTS ON TOPBAR (NOEL & TET) ---- */
 .topbar-lights {
   display: none;
   position: absolute;
@@ -121,9 +177,14 @@ html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
   overflow: hidden;
   padding: 0 12px;
 }
-[data-season="noel"] .topbar-lights {
+[data-season="noel"] .topbar-lights,
+[data-season="tet"] .topbar-lights {
   display: flex;
 }
+[data-season="tet"] .fairy-bulb.b1 { background: #E11D48; box-shadow: 0 0 8px rgba(225, 29, 72, 0.9); }
+[data-season="tet"] .fairy-bulb.b2 { background: #FBBF24; box-shadow: 0 0 9px rgba(251, 191, 36, 0.95); }
+[data-season="tet"] .fairy-bulb.b3 { background: #FB7185; box-shadow: 0 0 8px rgba(251, 113, 133, 0.9); }
+[data-season="tet"] .fairy-bulb.b4 { background: #F97316; box-shadow: 0 0 8px rgba(249, 115, 22, 0.9); }
 .fairy-bulb {
   width: 6px;
   height: 6px;
@@ -157,6 +218,19 @@ html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
   filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.25));
 }
 [data-season="noel"] .santa-hat {
+  display: block;
+}
+.tet-blossom {
+  display: none;
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  width: 24px;
+  height: 24px;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(185, 28, 28, 0.35));
+}
+[data-season="tet"] .tet-blossom {
   display: block;
 }
 
@@ -235,6 +309,7 @@ html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
   overflow: hidden;
 }
 [data-season="noel"] .auth-page,
+[data-season="tet"] .auth-page,
 [data-season="aurora"] .auth-page {
   background: var(--bg);
 }
@@ -248,6 +323,7 @@ html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
   z-index: 0;
 }
 [data-season="noel"] .aurora-bg,
+[data-season="tet"] .aurora-bg,
 [data-season="aurora"] .aurora-bg {
   display: block;
 }
@@ -310,25 +386,30 @@ html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
 
 /* Floating layer container controlled by css/motion.css */
 [data-season="noel"] .auth-hero,
+[data-season="tet"] .auth-hero,
 [data-season="aurora"] .auth-hero {
   background: transparent;
   border-right-color: var(--border);
   z-index: 2;
 }
 [data-season="noel"] .auth-hero > *,
+[data-season="tet"] .auth-hero > *,
 [data-season="aurora"] .auth-hero > * {
   position: relative;
   z-index: 4;
 }
 [data-season="noel"] .auth-panel,
+[data-season="tet"] .auth-panel,
 [data-season="aurora"] .auth-panel {
   z-index: 2;
 }
 [data-season="noel"] .auth-card,
+[data-season="tet"] .auth-card,
 [data-season="aurora"] .auth-card {
   z-index: 5;
 }
 [data-season="noel"] .auth-card,
+[data-season="tet"] .auth-card,
 [data-season="aurora"] .auth-card {
   position: relative;
   background: var(--surface-glass);
@@ -339,6 +420,7 @@ html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
   overflow: hidden;
 }
 [data-season="noel"] .auth-card::before,
+[data-season="tet"] .auth-card::before,
 [data-season="aurora"] .auth-card::before {
   content: '';
   position: absolute;
@@ -349,7 +431,7 @@ html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
   background: var(--gradient-brand);
 }
 
-/* Festive Noel ribbon chip inside Auth hero */
+/* Festive Noel / Tet ribbon chip inside Auth hero */
 .festive-banner-chip {
   display: none;
   align-items: center;
@@ -364,8 +446,13 @@ html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
   margin-bottom: 12px;
   width: fit-content;
 }
-[data-season="noel"] .festive-banner-chip {
+[data-season="noel"] .festive-banner-chip,
+[data-season="tet"] .festive-banner-chip {
   display: inline-flex;
+}
+[data-season="tet"] .festive-banner-chip {
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.16), rgba(251, 191, 36, 0.22), rgba(251, 113, 133, 0.18));
+  border-color: rgba(251, 191, 36, 0.50);
 }
 
 /* Vibrant hover lift on Auth feature cards + staggered fade-in */
@@ -396,6 +483,18 @@ html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
   background-clip: text;
   color: transparent;
 }
+[data-season="tet"] .gradient-text {
+  background: linear-gradient(135deg, #FB7185 0%, #FBBF24 55%, #FB923C 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+[data-season="tet"][data-theme="light"] .gradient-text {
+  background: linear-gradient(135deg, #BE123C 0%, #D97706 55%, #EA580C 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
 [data-season="aurora"] .gradient-text {
   background: linear-gradient(135deg, #818CF8 0%, #22D3EE 48%, #F472B6 100%);
   -webkit-background-clip: text;
@@ -411,6 +510,7 @@ html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
 
 /* Ambient tint on dashboard shell */
 [data-season="noel"] body,
+[data-season="tet"] body,
 [data-season="aurora"] body {
   background-image:
     radial-gradient(ellipse 680px 420px at 8% 0%, var(--aurora-1), transparent 70%),
@@ -421,6 +521,9 @@ html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
 
 [data-season="noel"] .hero-banner {
   background: linear-gradient(135deg, #BE123C 0%, #0F766E 62%, #D97706 100%);
+}
+[data-season="tet"] .hero-banner {
+  background: linear-gradient(135deg, #B91C1C 0%, #EA580C 52%, #D97706 100%);
 }
 [data-season="aurora"] .hero-banner {
   background: linear-gradient(135deg, #4F46E5 0%, #7C3AED 45%, #0891B2 100%);
@@ -435,10 +538,12 @@ html[data-season="aurora"] body.in-exam-room .atmosphere-canvas {
 /* Mobile & iPad performance overrides (desktop/laptop > 1024px untouched) */
 @media (max-width: 1024px), (hover: none) and (pointer: coarse) {
   [data-season="noel"] body,
+  [data-season="tet"] body,
   [data-season="aurora"] body {
     background-attachment: scroll;
   }
   [data-season="noel"] .auth-card,
+  [data-season="tet"] .auth-card,
   [data-season="aurora"] .auth-card {
     background: var(--surface);
     backdrop-filter: none;
