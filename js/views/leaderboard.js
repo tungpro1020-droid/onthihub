@@ -776,7 +776,7 @@ export function bindLeaderboardEvents() {
   document.getElementById('buy-shield-btn')?.addEventListener('click', async () => {
     const ok = await confirmDialog({
       title: 'Đổi Khiên giữ chuỗi',
-      message: `Dùng ${SHIELD_COST_XP} Tổng XP để nhận 1 Khiên giữ chuỗi? Khiên sẽ tự kích hoạt nếu bạn lỡ bận 1 ngày không học.`,
+      message: `Dùng ${SHIELD_COST_XP} XP (trừ cả XP mùa và Tổng XP) để nhận 1 Khiên giữ chuỗi? Khiên sẽ tự kích hoạt nếu bạn lỡ bận 1 ngày không học.`,
       confirmText: 'Đổi ngay',
     });
     if (!ok) return;
@@ -784,7 +784,7 @@ export function bindLeaderboardEvents() {
       state.user = await db.buyStreakShield(state.user);
       await refreshData();
       invalidateLeaderboardCache();
-      showToast('Đã nhận +1 Khiên giữ chuỗi! Chuỗi ngày của bạn được bảo vệ.', 'success');
+      showToast(`Đã đổi +1 Khiên giữ chuỗi (-${SHIELD_COST_XP} XP)!`, 'success');
       triggerRender();
     } catch (err) {
       showToast(err.message, 'error');

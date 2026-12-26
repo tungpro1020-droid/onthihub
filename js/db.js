@@ -1118,7 +1118,8 @@ export async function buyStreakShield(user) {
   const db = await ensureLocalDb();
   const idx = db.users.findIndex((u) => u.id === user.id);
   if (idx === -1) throw new Error('Không tìm thấy tài khoản.');
-  db.users[idx].xp_total = Number(db.users[idx].xp_total || 0) - SHIELD_COST_XP;
+  db.users[idx].xp_total = Math.max(0, Number(db.users[idx].xp_total || 0) - SHIELD_COST_XP);
+  db.users[idx].xp_season = Math.max(0, Number(db.users[idx].xp_season || 0) - SHIELD_COST_XP);
   db.users[idx].streak_shields = Number(db.users[idx].streak_shields || 0) + 1;
   writeLocalDb(db);
   return sanitizeUser(db.users[idx]);
