@@ -1589,7 +1589,14 @@ export async function getChallengesWithEntries() {
     }));
 }
 
-export async function createChallenge(user, { title, exam_id = null, subject_id = null, subject_code = 'THI', question_ids = [], duration_minutes = 15 }) {
+export async function createChallenge(user, { title, exam_id = null, subject_id = null, subject_code = 'THI', question_ids = [], duration_minutes = 15, expires_at = null }) {
+  const nowMs = Date.now();
+  const minMs = nowMs + 15 * 60 * 1000;
+  const maxMs = nowMs + 7 * 86400 * 1000;
+  let expMs = expires_at ? new Date(expires_at).getTime() : (nowMs + 2 * 3600 * 1000);
+  if (!Number.isFinite(expMs)) expMs = nowMs + 2 * 3600 * 1000;
+  const clampedExpires = new Date(Math.min(maxMs, Math.max(minMs, expMs))).toISOString();
+
   const payload = {
     code: generateChallengeCode(subject_code),
     title: String(title).trim(),
@@ -1600,6 +1607,7 @@ export async function createChallenge(user, { title, exam_id = null, subject_id 
     creator_id: user.id,
     creator_label: getPublicDisplayName(user),
     is_active: true,
+    expires_at: clampedExpires,
   };
 
   if (mode === 'supabase') {
@@ -1612,12 +1620,30 @@ export async function createChallenge(user, { title, exam_id = null, subject_id 
   const saved = {
     id: uid('ch'),
     ...payload,
+    status: 'open',
+    settled_at: null,
+    ended_early: false,
     created_at: new Date().toISOString(),
-    expires_at: new Date(Date.now() + 86400000 * 14).toISOString(),
   };
   db.challenges.unshift(saved);
   writeLocalDb(db);
   return saved;
+}
+
+export async function closeChallengeRoom(challengeId) {
+  if (mode === 'supabase') {
+    const { data, error } = await supabaseClient.rpc('close_challenge_room', { p_challenge_id: challengeId });
+    if (error) throw new Error(error.message);
+    return data;
+  }
+  const db = await ensureLocalDb();
+  const ch = (db.challenges || []).find((c) => c.id === challengeId);
+  if (!ch) return { ok: false, error: 'Không tìm thấy phòng thách đấu.' };
+  ch.status = 'settled';
+  ch.ended_early = true;
+  ch.settled_at = new Date().toISOString();
+  writeLocalDb(db);
+  return { ok: true, settled: true };
 }
 
 export async function submitChallengeEntry(user, challengeId, { score, correct_count, total_questions, duration_seconds }) {

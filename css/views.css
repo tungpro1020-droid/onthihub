@@ -1899,6 +1899,57 @@
   border: 1px solid color-mix(in srgb, var(--info) 35%, transparent);
   color: var(--info);
 }
+.ranked-status-pill.settled {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+}
+.ranked-room-card.is-settled {
+  opacity: 0.92;
+  border-color: var(--border);
+}
+.ranked-countdown-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2.5px 9px;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  color: #B45309;
+}
+[data-theme="dark"] .ranked-countdown-pill {
+  color: #FCD34D;
+}
+.ranked-countdown-pill.is-urgent {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+.rk-elo-chip {
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  padding: 1.5px 7px;
+  border-radius: var(--radius-full);
+}
+.rk-elo-chip.pos {
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+}
+[data-theme="dark"] .rk-elo-chip.pos {
+  color: #34D399;
+}
+.rk-elo-chip.neg {
+  background: rgba(225, 29, 72, 0.14);
+  color: #E11D48;
+}
+[data-theme="dark"] .rk-elo-chip.neg {
+  color: #FB7185;
+}
 .ranked-status-dot {
   width: 7px;
   height: 7px;

@@ -1129,8 +1129,11 @@ async function submitExam(skipConfirm = false) {
       writingPendingQids: Array.isArray(res.writing_pending_qids) ? res.writing_pending_qids : [],
       challengeRecorded: Boolean(res.challenge_recorded),
       challengeAlreadyScored: Boolean(res.challenge_already_scored),
+      challengePendingElo: Boolean(res.challenge_pending_elo),
+      challengeClosed: Boolean(res.challenge_closed),
+      challengeExpiresAt: res.challenge_expires_at || null,
       xpInfo: res.xp_info || { totalXp: 0, baseXp: 0, comboXp: 0, completionBonus: 0, perfectBonus: 0, reviewBonus: 0, maxCombo: 0, capped: false },
-      eloInfo: res.elo_info || { rated: false, before: 1200, after: 1200, delta: 0, maxRating: 1200, examRating: 1350, ratedCount: 0 },
+      eloInfo: res.elo_info || { rated: false, pendingChallenge: false, before: 1200, after: 1200, delta: 0, maxRating: 1200, examRating: 1350, ratedCount: 0 },
       reviews: res.reviews || {},
     };
     persistActiveExam();
@@ -1198,8 +1201,12 @@ async function submitExam(skipConfirm = false) {
     } else if (newTier.id !== prevTier.id && newTier.minXp > prevTier.minXp) {
       showToast(`THĂNG HẠNG! Bạn vừa lên bậc ${newTier.emoji} ${newTier.name}!`, 'success', 5500);
     } else if (s.challenge_id) {
-      if (s.result.challengeAlreadyScored) {
+      if (s.result.challengeClosed) {
+        showToast(`Phòng thách đấu đã đóng trước khi bạn nộp — bài được lưu dạng luyện tập (+${xpGain} XP).`, 'warning', 5500);
+      } else if (s.result.challengeAlreadyScored) {
         showToast(`Lượt luyện thêm hoàn tất (+${xpGain} XP). Bảng thách đấu vẫn giữ điểm lần nộp đầu tiên của bạn.`, 'info', 5000);
+      } else if (s.result.challengePendingElo) {
+        showToast(`Đã ghi nhận ${s.result.score.toFixed(1)}đ tạm thời trên phòng ${s.challenge_code || ''}! Elo đối kháng sẽ được chốt khi phòng kết thúc.`, 'success', 5600);
       } else {
         showToast(`Đã ghi nhận ${s.result.score.toFixed(1)}đ lên phòng thách đấu ${s.challenge_code || ''}! (+${xpGain} XP)`, 'success', 4800);
       }
@@ -1316,7 +1323,7 @@ export function renderExamView() {
 }
 
 function renderExamResults(s) {
-  const { total, correctCount, wrongCount, skippedCount, score, durationSec, activeSec, isCompleted, minutesSpent, isRanked, isInstant, anyRecentReveal, challengeAlreadyScored, xpInfo, eloInfo } = s.result;
+  const { total, correctCount, wrongCount, skippedCount, score, durationSec, activeSec, isCompleted, minutesSpent, isRanked, isInstant, anyRecentReveal, challengeAlreadyScored, challengePendingElo, challengeClosed, challengeExpiresAt, xpInfo, eloInfo } = s.result;
   const ringColor = score >= 8 ? '#059669' : score >= 5 ? '#D97706' : '#E11D48';
   const verdict = score >= 9 ? 'Xuất sắc! Phong độ đỉnh cao!'
     : score >= 8 ? 'Rất tốt! Tiếp tục giữ vững nhé!'
@@ -1346,7 +1353,9 @@ function renderExamResults(s) {
             ? `<span class="badge badge-primary">Được tính BXH</span>`
             : `<span class="badge badge-neutral">${isInstant ? 'Luyện tập (Xem giải ngay)' : anyRecentReveal ? 'Không xếp hạng (đã xem đáp án trong 24h)' : 'Lượt luyện lại (không tính Điểm TB)'}</span>`}
           ${!isCompleted ? `<span class="badge badge-warning">Chưa làm hết câu — chưa tính "Số bài đã làm"</span>` : ''}
+          ${challengeClosed ? `<span class="badge badge-danger">Phòng đã đóng trước khi nộp</span>` : ''}
           ${challengeAlreadyScored ? `<span class="badge badge-warning">Thách đấu giữ điểm lần 1</span>` : ''}
+          ${challengePendingElo ? `<span class="badge badge-info">⏳ Elo đối kháng chốt lúc ${challengeExpiresAt ? escapeHtml(new Date(challengeExpiresAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })) : 'hết giờ phòng'}</span>` : ''}
         </div>
         <h1 class="page-title" style="margin-bottom:6px;">${escapeHtml(verdict)}</h1>
         <p class="text-secondary text-sm" style="margin:0 0 12px;">

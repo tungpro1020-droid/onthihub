@@ -304,9 +304,32 @@ export function openCreateChallengeModal() {
           </div>
         </div>
 
-        <div class="field">
-          <label class="field-label">Thời gian giới hạn (phút)</label>
-          <input class="input" type="number" name="duration_minutes" min="3" max="120" value="15" />
+        <div class="grid grid-2" style="gap:10px;">
+          <div class="field">
+            <label class="field-label">Thời gian làm bài (phút)</label>
+            <input class="input" type="number" name="duration_minutes" min="3" max="120" value="15" />
+          </div>
+          <div class="field">
+            <label class="field-label">Phòng tự đóng & chốt Elo sau</label>
+            <select class="select" name="close_preset" id="ch-close-preset">
+              <option value="30">30 phút</option>
+              <option value="60">1 giờ</option>
+              <option value="120" selected>2 giờ (mặc định)</option>
+              <option value="360">6 giờ</option>
+              <option value="1440">24 giờ</option>
+              <option value="4320">3 ngày</option>
+              <option value="custom">Tự chọn ngày/giờ</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field" id="ch-custom-expiry-wrap" style="display:none;">
+          <label class="field-label">Ngày giờ đóng phòng (15 phút → 7 ngày)</label>
+          <input class="input" type="datetime-local" name="custom_expires_at" id="ch-custom-expires" />
+        </div>
+
+        <div class="card-soft text-xs text-secondary" style="padding:9px 11px;">
+          ⚖️ Khi nộp bài hệ thống sẽ lưu <strong>điểm & hạng tạm thời</strong>. Đúng giờ đóng phòng (hoặc khi chủ phòng chốt sớm với ≥ 2 thí sinh), Elo đối kháng mới được tính công bằng cho tất cả.
         </div>
       </form>
     `,
@@ -317,13 +340,47 @@ export function openCreateChallengeModal() {
     onMount: (root, close) => {
       const form = root.querySelector('#ch-create-form');
       const srcType = root.querySelector('#ch-src-type');
+      const closePreset = root.querySelector('#ch-close-preset');
+      const customWrap = root.querySelector('#ch-custom-expiry-wrap');
+      const customInput = root.querySelector('#ch-custom-expires');
+
+      const pad = (n) => String(n).padStart(2, '0');
+      const toLocalInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      if (customInput) {
+        customInput.min = toLocalInput(new Date(Date.now() + 15 * 60 * 1000));
+        customInput.max = toLocalInput(new Date(Date.now() + 7 * 86400 * 1000));
+        customInput.value = toLocalInput(new Date(Date.now() + 2 * 3600 * 1000));
+      }
+
       srcType.addEventListener('change', () => {
         root.querySelector('#ch-exam-wrap').style.display = srcType.value === 'exam' ? 'flex' : 'none';
         root.querySelector('#ch-random-wrap').style.display = srcType.value === 'random' ? 'grid' : 'none';
       });
+      closePreset?.addEventListener('change', () => {
+        if (customWrap) customWrap.style.display = closePreset.value === 'custom' ? 'flex' : 'none';
+      });
       root.querySelector('#save-ch-btn')?.addEventListener('click', async () => {
         const title = form.title.value.trim();
         if (!title) return showToast('Vui lòng đặt tên phòng thách đấu.', 'warning');
+
+        let expiresAtIso = null;
+        if (closePreset?.value === 'custom') {
+          const rawDt = customInput?.value;
+          const dtMs = rawDt ? new Date(rawDt).getTime() : NaN;
+          if (!Number.isFinite(dtMs)) {
+            return showToast('Vui lòng chọn ngày giờ đóng phòng hợp lệ.', 'warning');
+          }
+          if (dtMs < Date.now() + 14 * 60 * 1000) {
+            return showToast('Thời gian đóng phòng tối thiểu là 15 phút từ bây giờ.', 'warning');
+          }
+          if (dtMs > Date.now() + 7 * 86400 * 1000 + 60 * 1000) {
+            return showToast('Thời gian đóng phòng tối đa là 7 ngày.', 'warning');
+          }
+          expiresAtIso = new Date(dtMs).toISOString();
+        } else {
+          const mins = Math.max(15, Number(closePreset?.value) || 120);
+          expiresAtIso = new Date(Date.now() + mins * 60 * 1000).toISOString();
+        }
 
         let qIds = [];
         let examId = null;
@@ -351,10 +408,11 @@ export function openCreateChallengeModal() {
             subject_code: sub?.code || 'THI',
             question_ids: qIds,
             duration_minutes: Number(form.duration_minutes.value) || 15,
+            expires_at: expiresAtIso,
           });
           invalidateLeaderboardCache();
           close();
-          showToast(`Đã tạo phòng ${created.code}! Chia sẻ mã này cho bạn bè nhé.`, 'success', 4500);
+          showToast(`Đã tạo phòng ${created.code}! Phòng tự đóng & chốt Elo lúc ${new Date(created.expires_at).toLocaleString('vi-VN')}.`, 'success', 5200);
           triggerRender();
         } catch (err) {
           showToast(err.message, 'error');
@@ -661,16 +719,22 @@ export function renderLeaderboardView() {
           ${challenges.map((ch) => {
             const sub = getSubjectById(ch.subject_id);
             const entries = ch.entries || [];
-            const isOngoing = entries.length > 0;
+            const isSettled = ch.status === 'settled' || (ch.expires_at && new Date(ch.expires_at).getTime() <= Date.now());
+            const isOngoing = !isSettled && entries.length > 0;
+            const msLeft = ch.expires_at ? Math.max(0, new Date(ch.expires_at).getTime() - Date.now()) : 0;
+            const leftLabel = msLeft > 0
+              ? (msLeft >= 86400000 ? `${Math.floor(msLeft / 86400000)}ng ${Math.floor((msLeft % 86400000) / 3600000)}g` : msLeft >= 3600000 ? `${Math.floor(msLeft / 3600000)}g ${Math.floor((msLeft % 3600000) / 60000)}p` : `${Math.max(1, Math.floor(msLeft / 60000))}p`)
+              : 'Hết giờ';
             return `
               <div class="card flex-col gap-3">
                 <div class="flex items-start justify-between gap-2">
                   <div>
                     <div class="flex items-center gap-2 flex-wrap mb-1">
-                      <span class="ranked-status-pill ${isOngoing ? 'ongoing' : 'open'}">
+                      <span class="ranked-status-pill ${isSettled ? 'settled' : isOngoing ? 'ongoing' : 'open'}">
                         <span class="ranked-status-dot"></span>
-                        ${isOngoing ? `Đang diễn ra (${entries.length} bạn)` : 'Mới mở • Chờ người đấu'}
+                        ${isSettled ? 'Đã kết thúc' : isOngoing ? `Đang diễn ra (${entries.length} bạn)` : 'Mới mở • Chờ người đấu'}
                       </span>
+                      ${!isSettled && ch.expires_at ? `<span class="ranked-countdown-pill ${msLeft < 900000 ? 'is-urgent' : ''}">Còn ${leftLabel}</span>` : ''}
                       <span class="badge badge-primary mono" style="font-size:11.5px;">${escapeHtml(ch.code)}</span>
                       ${sub ? `<span class="badge badge-neutral">${escapeHtml(sub.name)}</span>` : ''}
                     </div>
@@ -683,7 +747,7 @@ export function renderLeaderboardView() {
                 </div>
 
                 <div class="card-soft" style="padding:10px 12px;">
-                  <div class="text-xs fw-700 text-muted mb-2">KẾT QUẢ PHÒNG ĐẤU (${entries.length} bạn đã nộp)</div>
+                  <div class="text-xs fw-700 text-muted mb-2">${isSettled ? `KẾT QUẢ CHỐT ELO (${entries.length} bạn)` : `BẢNG TẠM THỜI (${entries.length} bạn đã nộp)`}</div>
                   ${entries.length === 0 ? `<div class="text-xs text-muted">Chưa có ai nộp bài trong phòng này.</div>` : entries.slice(0, 5).map((e, i) => `
                     <div class="flex items-center justify-between gap-2 text-sm" style="padding:5px 0;${i > 0 ? 'border-top:1px solid var(--border);' : ''}">
                       <div class="flex items-center gap-2">
@@ -691,6 +755,7 @@ export function renderLeaderboardView() {
                         <button type="button" class="cf-handle-btn fw-600" data-open-cf-profile="${escapeHtml(e.user_id)}">${renderCfHandle(e.display_name, e.elo_rating || 1200, e.rated_attempts_count ?? 0)}</button>${e.user_id === user?.id ? ' <span class="badge badge-primary" style="font-size:9.5px;padding:0 5px;">Bạn</span>' : ''}
                       </div>
                       <div class="flex items-center gap-2">
+                        ${isSettled && e.elo_delta !== null && e.elo_delta !== undefined ? `<span class="rk-elo-chip ${Number(e.elo_delta) >= 0 ? 'pos' : 'neg'}">${Number(e.elo_delta) >= 0 ? '+' : ''}${e.elo_delta}</span>` : ''}
                         <span class="text-xs text-muted mono">${formatDuration(e.duration_seconds)}</span>
                         <span class="badge ${Number(e.score) >= 8 ? 'badge-success' : 'badge-warning'}">${Number(e.score).toFixed(1)}</span>
                       </div>
@@ -699,7 +764,7 @@ export function renderLeaderboardView() {
                 </div>
 
                 <button class="btn btn-soft btn-sm w-full" data-lb-open-ranked>
-                  ${icon('swords', 14)} Tới sảnh Ranked để thách đấu
+                  ${icon('swords', 14)} ${isSettled ? 'Xem chi tiết ở sảnh Ranked' : 'Tới sảnh Ranked để thách đấu'}
                 </button>
               </div>
             `;
@@ -710,9 +775,26 @@ export function renderLeaderboardView() {
   `;
 }
 
-export function launchChallengeById(chId) {
+export async function launchChallengeById(chId) {
   const ch = (cachedChallenges || []).find((c) => c.id === chId);
   if (!ch) return showToast('Không tìm thấy phòng thách đấu.', 'error');
+  const expMs = ch.expires_at ? new Date(ch.expires_at).getTime() : Infinity;
+  if (ch.status === 'settled' || expMs <= Date.now()) {
+    invalidateLeaderboardCache();
+    ensureChallengesLoaded(true);
+    return showToast('Phòng thách đấu đã kết thúc và đã chốt kết quả Elo.', 'info', 4500);
+  }
+  const msLeft = expMs - Date.now();
+  const durMs = (ch.duration_minutes || 15) * 60 * 1000;
+  if (Number.isFinite(msLeft) && msLeft < durMs) {
+    const minsLeft = Math.max(1, Math.floor(msLeft / 60000));
+    const ok = await confirmDialog({
+      title: 'Phòng sắp đóng!',
+      message: `Phòng "${ch.title}" chỉ còn khoảng ${minsLeft} phút nữa là đóng & chốt Elo (ngắn hơn ${ch.duration_minutes} phút làm bài). Nếu nộp sau khi hết giờ sẽ không được ghi vào bảng phòng đấu. Bạn vẫn muốn vào thi?`,
+      confirmText: 'Vào ngay',
+    });
+    if (!ok) return;
+  }
   const qs = (ch.question_ids || []).map((id) => getQuestionById(id)).filter(Boolean);
   if (!qs.length) return showToast('Các câu hỏi trong phòng này không còn tồn tại.', 'warning');
   startExamSession({
