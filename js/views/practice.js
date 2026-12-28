@@ -1,7 +1,15 @@
 import { openExamLauncherModal } from '../components/exam-launcher.js';
 import { icon } from '../icons.js';
 import { escapeHtml } from '../math.js';
-import { getSubjectById, navigate, state, triggerRender } from '../store.js';
+import {
+  getExamProgress,
+  getSubjectById,
+  isExamPinned,
+  navigate,
+  refreshData,
+  state,
+  triggerRender,
+} from '../store.js';
 import { showToast } from '../toast.js';
 import {
   buildDeepLinkUrl,
@@ -170,7 +178,12 @@ export function renderPracticeView() {
                       </span>
                     ` : ''}
                   </div>
-                  <span class="badge ${diff.cls}">${diff.label}</span>
+                  <div class="flex items-center gap-1 flex-wrap">
+                    <span class="badge ${diff.cls}">${diff.label}</span>
+                    <button type="button" class="pin-exam-btn ${isExamPinned(exam.id) ? 'active' : ''}" data-pr-pin="${escapeHtml(exam.id)}" title="${isExamPinned(exam.id) ? 'Bỏ ghim bộ đề' : 'Ghim bộ đề quan trọng'}" aria-label="Ghim bộ đề">
+                      ${icon('pin', 14)}
+                    </button>
+                  </div>
                 </div>
 
                 <div>
@@ -188,12 +201,28 @@ export function renderPracticeView() {
                   ${exam.is_published === false ? `<span class="badge badge-warning">Nháp</span>` : ''}
                 </div>
 
-                <div class="flex gap-2 mt-2">
-                  <button class="btn btn-primary w-full" data-start-exam="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''}>
-                    ${icon('play', 15)} ${myAttempts.length ? 'Làm lại đề' : 'Bắt đầu thi'}
+                ${qCount > 0 ? (() => {
+                  const prog = getExamProgress(exam.id);
+                  const progColor = prog.mastered_pct >= 80 ? 'var(--success)' : (prog.mastered_pct >= 40 ? 'var(--warning)' : 'var(--primary)');
+                  return `
+                    <div class="exam-progress-mini" title="Đã làm ${prog.attempted_count}/${prog.total_questions} câu • Nắm vững ${prog.mastered_count}/${prog.total_questions} câu">
+                      <div class="flex items-center justify-between text-xs mb-1">
+                        <span class="text-muted">Tiến độ đã nắm</span>
+                        <span class="fw-700" style="color:${prog.mastered_count > 0 ? progColor : 'var(--text-muted)'};">${prog.mastered_count}/${prog.total_questions} câu (${prog.mastered_pct}%)</span>
+                      </div>
+                      <div class="progress-track" style="height:6px;">
+                        <div class="progress-fill" style="width:${prog.mastered_pct}%;background:${progColor};"></div>
+                      </div>
+                    </div>
+                  `;
+                })() : ''}
+
+                <div class="exam-mode-actions mt-2">
+                  <button class="btn btn-primary btn-sm" data-start-exam="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''} title="Chế độ thi thử: bấm giờ, nộp xong mới chấm & tính BXH">
+                    ${icon('timer', 14)} Thi thử
                   </button>
-                  <button class="btn btn-secondary" title="Luyện tập xem giải ngay" data-practice-exam="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''}>
-                    ${icon('lightbulb', 16)}
+                  <button class="btn btn-soft btn-sm" data-practice-exam="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''} title="Chế độ học: chọn đáp án biết đúng/sai & lời giải ngay">
+                    ${icon('lightbulb', 14)} Học ngay
                   </button>
                 </div>
                 <div class="exam-quick-links">
@@ -409,6 +438,22 @@ export function bindPracticeEvents() {
       const url = buildDeepLinkUrl(`outline/${encodeURIComponent(btn.dataset.prShare)}`);
       const ok = await copyTextToClipboard(url);
       showToast(ok ? 'Đã sao chép link chia sẻ đề thi!' : url, ok ? 'success' : 'info');
+    });
+  });
+
+  document.querySelectorAll('[data-pr-pin]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const eid = btn.dataset.prPin;
+      const cur = isExamPinned(eid);
+      try {
+        const db = await import('../db.js');
+        const next = await db.toggleExamPin(state.user, eid, cur);
+        await refreshData();
+        showToast(next ? '📌 Đã ghim bộ đề lên đầu trang!' : 'Đã bỏ ghim bộ đề.', 'info', 2200);
+        triggerRender();
+      } catch (err) {
+        showToast(err.message || 'Không cập nhật được ghim đề.', 'error');
+      }
     });
   });
 

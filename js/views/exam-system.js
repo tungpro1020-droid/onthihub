@@ -1,7 +1,15 @@
 import { openExamLauncherModal } from '../components/exam-launcher.js';
 import { icon } from '../icons.js';
 import { escapeHtml } from '../math.js';
-import { getSubjectById, navigate, state, triggerRender } from '../store.js';
+import {
+  getSubjectById,
+  getExamProgress,
+  isExamPinned,
+  navigate,
+  refreshData,
+  state,
+  triggerRender,
+} from '../store.js';
 import { showToast } from '../toast.js';
 import {
   buildDeepLinkUrl,
@@ -131,6 +139,92 @@ export function renderExamSystemView() {
     gradeBuckets.push({ grade: g, total: inGrade.length, termGroups });
   }
 
+  const pinnedExams = state.exams.filter((e) => {
+    if (e.is_published === false && state.user?.role !== 'admin') return false;
+    return isExamPinned(e.id);
+  });
+
+  const renderExamCardHtml = (exam) => {
+    const sub = getSubjectById(exam.subject_id);
+    const qCount = state.questions.filter((q) => q.exam_id === exam.id).length;
+    const diff = difficultyLabel(exam.difficulty);
+    const myAttempts = state.attempts.filter((a) => a.exam_id === exam.id);
+    const bestScore = myAttempts.length ? Math.max(...myAttempts.map((a) => Number(a.score || 0))) : null;
+    const pinned = isExamPinned(exam.id);
+    const prog = getExamProgress(exam.id);
+    const progColor = prog.mastered_pct >= 80 ? 'var(--success)' : (prog.mastered_pct >= 40 ? 'var(--warning)' : 'var(--primary)');
+    return `
+      <div class="card card-hover exam-card ${pinned ? 'is-pinned' : ''}">
+        <div class="exam-card-top">
+          <div class="flex items-center gap-1 flex-wrap">
+            <span class="exam-subject-chip" style="background:${escapeHtml(sub?.color || '#4F46E5')}1A;color:${escapeHtml(sub?.color || '#4F46E5')};">
+              ${icon(sub?.icon || 'book', 13)}
+              ${escapeHtml(sub?.name || 'Đa môn')}
+            </span>
+            ${(exam.school_short || exam.school) ? `
+              <span class="school-tag" title="${escapeHtml([exam.school, exam.province].filter(Boolean).join(' • '))}">
+                ${icon('landmark', 11)} ${escapeHtml(exam.school_short || exam.school)}
+              </span>
+            ` : ''}
+          </div>
+          <div class="flex items-center gap-1 flex-wrap">
+            <span class="badge ${diff.cls}">${diff.label}</span>
+            ${exam.is_published === false ? `<span class="badge badge-warning">Nháp</span>` : ''}
+            <button type="button" class="pin-exam-btn ${pinned ? 'active' : ''}" data-es-pin="${escapeHtml(exam.id)}" title="${pinned ? 'Bỏ ghim bộ đề' : 'Ghim bộ đề quan trọng'}" aria-label="${pinned ? 'Bỏ ghim' : 'Ghim đề'}">
+              ${icon('pin', 14)}
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="exam-card-title">${escapeHtml(exam.title)}</h3>
+          <p class="exam-card-desc mt-2" style="line-height:1.55;">${formatMultiline(exam.description || 'Đề thi kèm đáp án và lời giải chi tiết.')}</p>
+        </div>
+
+        ${renderKeywordChips(exam.keywords, searchText)}
+
+        <div class="exam-meta">
+          <span>${icon('fileText', 14)} ${qCount} câu</span>
+          <span>${icon('clock', 14)} ${exam.duration_minutes} phút</span>
+          ${exam.year ? `<span>${exam.year}</span>` : ''}
+          ${bestScore !== null ? `<span class="badge badge-success">Cao nhất: ${bestScore.toFixed(1)}</span>` : ''}
+        </div>
+
+        ${qCount > 0 ? `
+          <div class="exam-progress-mini" title="Đã làm ${prog.attempted_count}/${prog.total_questions} câu • Nắm vững ${prog.mastered_count}/${prog.total_questions} câu">
+            <div class="flex items-center justify-between text-xs mb-1">
+              <span class="text-muted">Tiến độ đã nắm</span>
+              <span class="fw-700" style="color:${prog.mastered_count > 0 ? progColor : 'var(--text-muted)'};">${prog.mastered_count}/${prog.total_questions} câu (${prog.mastered_pct}%)</span>
+            </div>
+            <div class="progress-track" style="height:6px;">
+              <div class="progress-fill" style="width:${prog.mastered_pct}%;background:${progColor};"></div>
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="exam-mode-actions mt-2">
+          <button class="btn btn-primary btn-sm" data-es-start="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''} title="Chế độ thi thử: bấm giờ, nộp xong mới chấm & tính BXH">
+            ${icon('timer', 14)} Thi thử
+          </button>
+          <button class="btn btn-soft btn-sm" data-es-practice="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''} title="Chế độ học: chọn đáp án biết đúng/sai & lời giải ngay">
+            ${icon('lightbulb', 14)} Học ngay
+          </button>
+        </div>
+        <div class="exam-quick-links">
+          <button type="button" class="exam-mini-btn" data-es-outline="${escapeHtml(exam.id)}" title="Xem đề cương, tóm tắt & xuất PDF">
+            ${icon('fileText', 13)} Đề cương
+          </button>
+          <button type="button" class="exam-mini-btn" data-es-launcher="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''} title="Chọn phần thi & thời gian">
+            ${icon('sliders', 13)} Chọn phần
+          </button>
+          <button type="button" class="exam-mini-btn" data-es-share="${escapeHtml(exam.id)}" title="Sao chép link chia sẻ">
+            ${icon('share', 13)} Chia sẻ
+          </button>
+        </div>
+      </div>
+    `;
+  };
+
   return `
     <div class="page-header">
       <div>
@@ -218,6 +312,21 @@ export function renderExamSystemView() {
       </div>
     </div>
 
+    ${pinnedExams.length > 0 && !hasActiveFilters ? `
+      <section class="flex-col gap-3 mb-4 pinned-exams-section">
+        <div class="flex items-center justify-between gap-2" style="padding:6px 4px;border-bottom:2px solid var(--warning-border);">
+          <div class="flex items-center gap-2">
+            <span class="kpi-icon" style="width:30px;height:30px;background:var(--warning-soft);color:var(--warning);">${icon('pin', 15)}</span>
+            <h2 class="section-title" style="font-size:17px;">Bộ đề đã ghim</h2>
+          </div>
+          <span class="badge badge-warning">${pinnedExams.length} đề</span>
+        </div>
+        <div class="grid grid-3">
+          ${pinnedExams.map(renderExamCardHtml).join('')}
+        </div>
+      </section>
+    ` : ''}
+
     ${gradeBuckets.length === 0 ? `
       <div class="card empty-state">
         <div class="empty-icon">${icon('layers', 26)}</div>
@@ -252,68 +361,7 @@ export function renderExamSystemView() {
                 </div>
 
                 <div class="grid grid-3">
-                  ${items.map((exam) => {
-                    const sub = getSubjectById(exam.subject_id);
-                    const qCount = state.questions.filter((q) => q.exam_id === exam.id).length;
-                    const diff = difficultyLabel(exam.difficulty);
-                    const myAttempts = state.attempts.filter((a) => a.exam_id === exam.id);
-                    const bestScore = myAttempts.length ? Math.max(...myAttempts.map((a) => Number(a.score || 0))) : null;
-                    return `
-                      <div class="card card-hover exam-card">
-                        <div class="exam-card-top">
-                          <div class="flex items-center gap-1 flex-wrap">
-                            <span class="exam-subject-chip" style="background:${escapeHtml(sub?.color || '#4F46E5')}1A;color:${escapeHtml(sub?.color || '#4F46E5')};">
-                              ${icon(sub?.icon || 'book', 13)}
-                              ${escapeHtml(sub?.name || 'Đa môn')}
-                            </span>
-                            ${(exam.school_short || exam.school) ? `
-                              <span class="school-tag" title="${escapeHtml([exam.school, exam.province].filter(Boolean).join(' • '))}">
-                                ${icon('landmark', 11)} ${escapeHtml(exam.school_short || exam.school)}
-                              </span>
-                            ` : ''}
-                          </div>
-                          <div class="flex items-center gap-1 flex-wrap">
-                            <span class="badge ${diff.cls}">${diff.label}</span>
-                            ${exam.is_published === false ? `<span class="badge badge-warning">Nháp</span>` : ''}
-                          </div>
-                        </div>
-
-                        <div>
-                          <h3 class="exam-card-title">${escapeHtml(exam.title)}</h3>
-                          <p class="exam-card-desc mt-2" style="line-height:1.55;">${formatMultiline(exam.description || 'Đề thi kèm đáp án và lời giải chi tiết.')}</p>
-                        </div>
-
-                        ${renderKeywordChips(exam.keywords, searchText)}
-
-                        <div class="exam-meta">
-                          <span>${icon('fileText', 14)} ${qCount} câu</span>
-                          <span>${icon('clock', 14)} ${exam.duration_minutes} phút</span>
-                          ${exam.year ? `<span>${exam.year}</span>` : ''}
-                          ${bestScore !== null ? `<span class="badge badge-success">Cao nhất: ${bestScore.toFixed(1)}</span>` : ''}
-                        </div>
-
-                        <div class="flex gap-2 mt-2">
-                          <button class="btn btn-primary w-full" data-es-start="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''}>
-                            ${icon('play', 15)} ${myAttempts.length ? 'Làm lại đề' : 'Làm nguyên đề'}
-                          </button>
-                          <button class="btn btn-secondary" title="Luyện tập xem giải ngay" data-es-practice="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''}>
-                            ${icon('lightbulb', 16)}
-                          </button>
-                        </div>
-                        <div class="exam-quick-links">
-                          <button type="button" class="exam-mini-btn" data-es-outline="${escapeHtml(exam.id)}" title="Xem đề cương, tóm tắt & xuất PDF">
-                            ${icon('fileText', 13)} Đề cương
-                          </button>
-                          <button type="button" class="exam-mini-btn" data-es-launcher="${escapeHtml(exam.id)}" ${qCount === 0 ? 'disabled' : ''} title="Chọn phần thi & thời gian">
-                            ${icon('sliders', 13)} Chọn phần
-                          </button>
-                          <button type="button" class="exam-mini-btn" data-es-share="${escapeHtml(exam.id)}" title="Sao chép link chia sẻ">
-                            ${icon('share', 13)} Chia sẻ
-                          </button>
-                        </div>
-                      </div>
-                    `;
-                  }).join('')}
+                  ${items.map(renderExamCardHtml).join('')}
                 </div>
               </div>
             `).join('')}
@@ -438,6 +486,22 @@ export function bindExamSystemEvents() {
       const url = buildDeepLinkUrl(`outline/${encodeURIComponent(btn.dataset.esShare)}`);
       const ok = await copyTextToClipboard(url);
       showToast(ok ? 'Đã sao chép link chia sẻ đề thi!' : url, ok ? 'success' : 'info');
+    });
+  });
+
+  document.querySelectorAll('[data-es-pin]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const eid = btn.dataset.esPin;
+      const cur = isExamPinned(eid);
+      try {
+        const db = await import('../db.js');
+        const next = await db.toggleExamPin(state.user, eid, cur);
+        await refreshData();
+        showToast(next ? '📌 Đã ghim bộ đề lên đầu trang!' : 'Đã bỏ ghim bộ đề.', 'info', 2200);
+        triggerRender();
+      } catch (err) {
+        showToast(err.message || 'Không cập nhật được ghim đề.', 'error');
+      }
     });
   });
 }

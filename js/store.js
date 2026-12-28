@@ -52,6 +52,8 @@ export const state = {
   bookmarks: [],
   flashcardProgress: [],
   studySessions: [],
+  examPins: [],
+  examProgress: [],
   userCount: 0,
   activeExam: null, // { mode, title, exam_id, subject_id, questions, answers, flags, currentIndex, durationSeconds, remainingSeconds, instantFeedback, startedAt, submitted, result }
   activeDeckId: null,
@@ -126,6 +128,8 @@ export async function refreshData() {
   state.bookmarks = data.bookmarks;
   state.flashcardProgress = data.flashcardProgress;
   state.studySessions = data.studySessions;
+  state.examPins = Array.isArray(data.examPins) ? data.examPins : [];
+  state.examProgress = Array.isArray(data.examProgress) ? data.examProgress : [];
   state.userCount = data.userCount || 0;
 }
 
@@ -191,6 +195,29 @@ export function getQuestionById(id) {
 
 export function isBookmarked(questionId) {
   return state.bookmarks.some((b) => b.question_id === questionId);
+}
+
+export function isExamPinned(examId) {
+  return Array.isArray(state.examPins) && state.examPins.includes(examId);
+}
+
+export function getExamProgress(examId) {
+  const hit = (state.examProgress || []).find((p) => p.exam_id === examId);
+  if (!hit) {
+    const qCnt = state.questions.filter((q) => q.exam_id === examId && q.is_published !== false).length;
+    return { exam_id: examId, total_questions: qCnt, attempted_count: 0, mastered_count: 0, attempted_pct: 0, mastered_pct: 0 };
+  }
+  const total = Math.max(0, Number(hit.total_questions || 0));
+  const attempted = Math.min(total, Number(hit.attempted_count || 0));
+  const mastered = Math.min(total, Number(hit.mastered_count || 0));
+  return {
+    ...hit,
+    total_questions: total,
+    attempted_count: attempted,
+    mastered_count: mastered,
+    attempted_pct: total > 0 ? Math.round((attempted / total) * 100) : 0,
+    mastered_pct: total > 0 ? Math.round((mastered / total) * 100) : 0,
+  };
 }
 
 export function getDueWrongCount() {

@@ -216,7 +216,9 @@ function formatAnswerForSession(s, q, rawAnswer) {
 
 let examTimerId = null;
 let reviewFilter = 'all'; // 'all' | 'wrong' | 'correct'
-let showHint = false;
+const VIEW_MODE_KEY = 'onthihub_exam_view_mode';
+let examViewMode = (typeof localStorage !== 'undefined' && localStorage.getItem(VIEW_MODE_KEY) === 'scroll') ? 'scroll' : 'single';
+const openHints = new Set();
 let keyHandlerBound = null;
 let activityHandlerBound = null;
 let visibilityHandlerBound = null;
@@ -263,17 +265,16 @@ function getEnglishVoices() {
 }
 
 function updateAudioUiState(groupKey, isPlaying, turnIdx = 0, total = 0, labelText = '') {
-  const playBtn = document.querySelector(`[data-audio-play="${groupKey}"]`);
-  const fill = document.getElementById('audio-progress-fill');
-  const status = document.getElementById('audio-status-text');
-  if (playBtn) {
+  document.querySelectorAll(`[data-audio-play="${groupKey}"]`).forEach((playBtn) => {
     playBtn.classList.toggle('is-playing', isPlaying);
     playBtn.innerHTML = isPlaying ? `${icon('x', 14)} Dừng nghe` : `${icon('play', 14)} Nghe bài`;
-  }
-  if (fill && total > 0) {
-    fill.style.width = `${isPlaying ? Math.min(100, Math.round(((turnIdx + 1) / total) * 100)) : 0}%`;
-  }
-  if (status) status.textContent = labelText;
+  });
+  document.querySelectorAll(`[data-audio-progress-fill="${groupKey}"]`).forEach((fill) => {
+    if (total > 0) fill.style.width = `${isPlaying ? Math.min(100, Math.round(((turnIdx + 1) / total) * 100)) : 0}%`;
+  });
+  document.querySelectorAll(`[data-audio-status-text="${groupKey}"]`).forEach((status) => {
+    status.textContent = labelText;
+  });
 }
 
 function playTtsScript(s, q) {
@@ -306,11 +307,10 @@ function playTtsScript(s, q) {
   if (limitActive) {
     s.audioPlaysUsed[groupKey] = used + 1;
     persistActiveExam();
-    const remainEl = document.getElementById('audio-plays-badge');
-    if (remainEl) {
-      const left = Math.max(0, maxPlays - s.audioPlaysUsed[groupKey]);
+    const left = Math.max(0, maxPlays - s.audioPlaysUsed[groupKey]);
+    document.querySelectorAll(`[data-audio-plays-badge="${groupKey}"]`).forEach((remainEl) => {
       remainEl.textContent = left > 0 ? `Còn ${left}/${maxPlays} lượt nghe` : `Đã nghe đủ ${maxPlays}/${maxPlays} lượt`;
-    }
+    });
   }
 
   cleanupListeningPlayback();
@@ -325,8 +325,9 @@ function playTtsScript(s, q) {
       ttsPlayingGroup = '';
       updateAudioUiState(groupKey, false, 0, turns.length, 'Đã phát xong bài nghe');
       if (limitActive && s.audioPlaysUsed[groupKey] >= maxPlays) {
-        const playBtn = document.querySelector(`[data-audio-play="${groupKey}"]`);
-        if (playBtn) playBtn.disabled = true;
+        document.querySelectorAll(`[data-audio-play="${groupKey}"]`).forEach((playBtn) => {
+          playBtn.disabled = true;
+        });
       }
       return;
     }
@@ -375,16 +376,16 @@ function renderAudioPlayerHtml(s, q, isRevealed = false) {
   const disabledPlay = limitActive && remaining <= 0 && !isPlayingThis;
 
   return `
-    <div class="audio-player-card" id="audio-player-card">
+    <div class="audio-player-card">
       <div class="audio-player-head">
         <span class="audio-player-title">${icon('headphones', 16)} ${hasRealAudio ? 'Bài nghe (Audio)' : 'Bài nghe (Giọng đọc tiếng Anh TTS)'}</span>
-        <span class="badge ${limitActive && remaining <= 0 ? 'badge-danger' : 'badge-info'}" id="audio-plays-badge">
+        <span class="badge ${limitActive && remaining <= 0 ? 'badge-danger' : 'badge-info'}" data-audio-plays-badge="${escapeHtml(groupKey)}">
           ${limitActive ? (remaining > 0 ? `Còn ${remaining}/${maxPlays} lượt nghe` : `Đã nghe đủ ${maxPlays}/${maxPlays} lượt`) : 'Nghe không giới hạn'}
         </span>
       </div>
 
       ${hasRealAudio ? `
-        <audio class="audio-html-el" id="exam-html-audio" controls preload="metadata" src="${escapeHtml(q.audio_url)}" data-audio-group="${escapeHtml(groupKey)}" data-max-plays="${limitActive ? maxPlays : 0}"></audio>
+        <audio class="audio-html-el" data-audio-html controls preload="metadata" src="${escapeHtml(q.audio_url)}" data-audio-group="${escapeHtml(groupKey)}" data-max-plays="${limitActive ? maxPlays : 0}"></audio>
       ` : `
         <div class="audio-player-controls">
           <button type="button" class="audio-play-btn ${isPlayingThis ? 'is-playing' : ''}" data-audio-play="${escapeHtml(groupKey)}" ${disabledPlay ? 'disabled' : ''}>
@@ -392,11 +393,11 @@ function renderAudioPlayerHtml(s, q, isRevealed = false) {
           </button>
           <div class="audio-progress-wrap">
             <div class="audio-progress-bar">
-              <div class="audio-progress-fill" id="audio-progress-fill" style="width:${isPlayingThis && ttsTotalTurns > 0 ? Math.round(((ttsTurnIndex + 1) / ttsTotalTurns) * 100) : 0}%;"></div>
+              <div class="audio-progress-fill" data-audio-progress-fill="${escapeHtml(groupKey)}" style="width:${isPlayingThis && ttsTotalTurns > 0 ? Math.round(((ttsTurnIndex + 1) / ttsTotalTurns) * 100) : 0}%;"></div>
             </div>
-            <div class="text-xs text-muted" id="audio-status-text">${isPlayingThis ? `Đang phát đoạn ${ttsTurnIndex + 1}/${ttsTotalTurns}` : 'Nhấn "Nghe bài" • Không hiển thị transcript trong lúc thi'}</div>
+            <div class="text-xs text-muted" data-audio-status-text="${escapeHtml(groupKey)}">${isPlayingThis ? `Đang phát đoạn ${ttsTurnIndex + 1}/${ttsTotalTurns}` : 'Nhấn "Nghe bài" • Không hiển thị transcript trong lúc thi'}</div>
           </div>
-          <button type="button" class="audio-speed-btn" id="audio-speed-btn" title="Đổi tốc độ đọc">${audioPlaybackRate}x</button>
+          <button type="button" class="audio-speed-btn" data-audio-speed-btn title="Đổi tốc độ đọc">${audioPlaybackRate}x</button>
         </div>
       `}
 
@@ -539,7 +540,7 @@ export async function startExamSession({
 
   isStartingSession = true;
   stopExamTimer();
-  showHint = false;
+  openHints.clear();
   reviewFilter = 'all';
 
   const { ordered: groupedQuestions, optionMaps } = prepareGroupedQuestions(
@@ -677,13 +678,13 @@ function renderRevealNowSlotHtml(s, q, isRevealed, userAns) {
   if (!hasPick) return '';
   return `
     <div class="mt-3">
-      <button class="btn btn-soft btn-sm" id="reveal-now-btn">${icon('eye', 15)} Kiểm tra đáp án & Xem lời giải</button>
+      <button class="btn btn-soft btn-sm" data-reveal-now>${icon('eye', 15)} Kiểm tra đáp án & Xem lời giải</button>
     </div>
   `;
 }
 
-function renderQuestionCardInner(s) {
-  const q = s.questions[s.currentIndex];
+function renderQuestionCardInner(s, qIdx = s.currentIndex, isScrollMode = false) {
+  const q = s.questions[qIdx];
   const sub = getSubjectById(q.subject_id);
   const topic = getTopicById(q.topic_id);
   const diff = difficultyLabel(q.difficulty);
@@ -693,6 +694,7 @@ function renderQuestionCardInner(s) {
   const isCorrect = isRevealed && Boolean(rev.is_correct);
   const flagged = s.flags.includes(q.id);
   const bookmarked = isBookmarked(q.id);
+  const hintOpen = openHints.has(q.id);
   const sectionMap = getSectionMetaMap(s.questions);
   const secInfo = sectionMap[getQuestionSectionKey(q)] || { code: 'Phần I', label: 'Trắc nghiệm' };
   const mcqOrder = q.type === 'mcq' ? getMcqOptionOrder(s, q) : [];
@@ -700,7 +702,7 @@ function renderQuestionCardInner(s) {
   return `
         <div class="question-top">
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="question-num">Câu ${s.currentIndex + 1} / ${s.questions.length}</span>
+            <span class="question-num">Câu ${qIdx + 1} / ${s.questions.length}</span>
             <span class="badge badge-info" title="${secInfo.label}">${secInfo.code}</span>
             ${sub ? `<span class="badge badge-neutral">${escapeHtml(sub.name)}</span>` : ''}
             ${topic ? `<span class="badge badge-primary">${escapeHtml(topic.name)}</span>` : ''}
@@ -708,10 +710,10 @@ function renderQuestionCardInner(s) {
           </div>
 
           <div class="flex items-center gap-1">
-            <button class="btn btn-sm ${flagged ? 'btn-soft' : 'btn-ghost'}" id="flag-q-btn" title="Đặt cờ xem lại (Phím F)">
+            <button class="btn btn-sm ${flagged ? 'btn-soft' : 'btn-ghost'}" data-flag-btn title="Đặt cờ xem lại (Phím F)">
               ${icon('flag', 15)} ${flagged ? 'Đã gắn cờ' : 'Xem lại'}
             </button>
-            <button class="btn-icon" id="bookmark-q-btn" title="${bookmarked ? 'Bỏ đánh dấu' : 'Lưu vào câu yêu thích'}" style="color:${bookmarked ? 'var(--warning)' : 'var(--text-muted)'};">
+            <button class="btn-icon" data-bookmark-btn title="${bookmarked ? 'Bỏ đánh dấu' : 'Lưu vào câu yêu thích'}" style="color:${bookmarked ? 'var(--warning)' : 'var(--text-muted)'};">
               ${icon('bookmark', 17)}
             </button>
           </div>
@@ -801,11 +803,11 @@ function renderQuestionCardInner(s) {
           </div>
         ` : q.type === 'writing' ? `
           <div class="flex-col gap-2">
-            <textarea class="input writing-textarea" id="short-answer-input" rows="2" spellcheck="false" autocomplete="off"
+            <textarea class="input writing-textarea" data-short-input rows="2" spellcheck="false" autocomplete="off"
               placeholder="Nhập câu viết lại bằng tiếng Anh (hoặc phần điền vào chỗ trống)..." ${isRevealed ? 'disabled' : ''}>${escapeHtml(userAns || '')}</textarea>
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <span class="text-xs text-muted">Chấm tự động kết hợp AI (bỏ qua hoa/thường, dấu câu, dạng viết tắt). Chỉ dành cho Tiếng Anh.</span>
-              ${s.instantFeedback && !isRevealed ? `<button class="btn btn-primary btn-sm" id="check-short-btn">${isAiGrading ? 'Đang chấm...' : 'Kiểm tra & Chấm Writing'}</button>` : ''}
+              ${s.instantFeedback && !isRevealed ? `<button class="btn btn-primary btn-sm" data-check-short>${isAiGrading ? 'Đang chấm...' : 'Kiểm tra & Chấm Writing'}</button>` : ''}
             </div>
           </div>
           ${isRevealed ? `
@@ -831,11 +833,11 @@ function renderQuestionCardInner(s) {
                 </div>
               </div>
             ` : ''}
-            <textarea class="input essay-textarea" id="short-answer-input" rows="5"
+            <textarea class="input essay-textarea" data-short-input rows="5"
               placeholder="Trình bày câu trả lời tự luận của bạn theo từng ý rõ ràng..." ${isRevealed ? 'disabled' : ''}>${escapeHtml(userAns || '')}</textarea>
             <div class="flex items-center justify-between gap-2 flex-wrap">
-              <span class="text-xs text-muted"><strong id="essay-word-count">${countWords(userAns || '')}</strong> từ • Chấm tự động theo ý phía server (đạt ≥70% barem tính đúng trọn vẹn, thang 10.00).</span>
-              ${s.instantFeedback && !isRevealed ? `<button class="btn btn-primary btn-sm" id="check-short-btn">${isAiGrading ? 'Đang chấm...' : 'Kiểm tra & Chấm theo ý'}</button>` : ''}
+              <span class="text-xs text-muted"><strong data-essay-wc>${countWords(userAns || '')}</strong> từ • Chấm tự động theo ý phía server (đạt ≥70% barem tính đúng trọn vẹn, thang 10.00).</span>
+              ${s.instantFeedback && !isRevealed ? `<button class="btn btn-primary btn-sm" data-check-short>${isAiGrading ? 'Đang chấm...' : 'Kiểm tra & Chấm theo ý'}</button>` : ''}
             </div>
           </div>
           ${isRevealed ? `
@@ -848,9 +850,9 @@ function renderQuestionCardInner(s) {
           ` : ''}
         ` : `
           <div class="flex gap-2 flex-wrap items-center">
-            <input type="text" class="input" id="short-answer-input" value="${escapeHtml(userAns || '')}"
+            <input type="text" class="input" data-short-input value="${escapeHtml(userAns || '')}"
               placeholder="Nhập đáp án của bạn (ví dụ: 0.4 hoặc 9)" style="max-width:340px;" ${isRevealed ? 'disabled' : ''} />
-            ${s.instantFeedback && !isRevealed ? `<button class="btn btn-primary" id="check-short-btn">Kiểm tra</button>` : ''}
+            ${s.instantFeedback && !isRevealed ? `<button class="btn btn-primary" data-check-short>Kiểm tra</button>` : ''}
           </div>
           ${isRevealed ? `
             <div class="mt-2 text-sm fw-600 ${isCorrect ? 'text-success' : 'text-danger'}">
@@ -861,14 +863,14 @@ function renderQuestionCardInner(s) {
 
         ${q.hint && !isRevealed ? `
           <div class="mt-3">
-            <button class="btn btn-ghost btn-sm" id="toggle-hint-btn">
-              ${icon('lightbulb', 15)} ${showHint ? 'Ẩn gợi ý' : 'Xem gợi ý'}
+            <button class="btn btn-ghost btn-sm" data-toggle-hint>
+              ${icon('lightbulb', 15)} ${hintOpen ? 'Ẩn gợi ý' : 'Xem gợi ý'}
             </button>
-            <div id="hint-box-slot">${showHint ? `<div class="hint-box rich-text"><strong>Gợi ý:</strong> ${renderRichText(q.hint)}</div>` : ''}</div>
+            <div data-hint-slot>${hintOpen ? `<div class="hint-box rich-text"><strong>Gợi ý:</strong> ${renderRichText(q.hint)}</div>` : ''}</div>
           </div>
         ` : ''}
 
-        <div id="reveal-now-slot">${renderRevealNowSlotHtml(s, q, isRevealed, userAns)}</div>
+        <div data-reveal-slot>${renderRevealNowSlotHtml(s, q, isRevealed, userAns)}</div>
 
         ${isRevealed ? `
           <div class="explanation-box ${isCorrect ? 'is-correct' : 'is-wrong'}">
@@ -883,20 +885,22 @@ function renderQuestionCardInner(s) {
           </div>
         ` : ''}
 
-        <div class="question-nav-bar">
-          <button class="btn btn-secondary" id="prev-q-btn" ${s.currentIndex === 0 ? 'disabled' : ''}>
-            ${icon('arrowLeft', 16)} Câu trước
-          </button>
-          <div class="text-xs text-muted hide-mobile">
-            Phím tắt: <span class="kbd">←</span> <span class="kbd">→</span> chuyển câu • <span class="kbd">A–D</span> chọn đáp án • <span class="kbd">F</span> gắn cờ
+        ${isScrollMode ? '' : `
+          <div class="question-nav-bar">
+            <button class="btn btn-secondary" data-prev-q ${qIdx === 0 ? 'disabled' : ''}>
+              ${icon('arrowLeft', 16)} Câu trước
+            </button>
+            <div class="text-xs text-muted hide-mobile">
+              Phím tắt: <span class="kbd">←</span> <span class="kbd">→</span> chuyển câu • <span class="kbd">A–D</span> chọn đáp án • <span class="kbd">F</span> gắn cờ
+            </div>
+            <div class="swipe-hint-mobile">Vuốt ← → đổi câu</div>
+            ${qIdx < s.questions.length - 1 ? `
+              <button class="btn btn-primary" data-next-q>Câu tiếp ${icon('arrowRight', 16)}</button>
+            ` : `
+              <button class="btn btn-success" data-finish-exam>${icon('check', 16)} Hoàn tất & Nộp bài</button>
+            `}
           </div>
-          <div class="swipe-hint-mobile">Vuốt ← → đổi câu</div>
-          ${s.currentIndex < s.questions.length - 1 ? `
-            <button class="btn btn-primary" id="next-q-btn">Câu tiếp ${icon('arrowRight', 16)}</button>
-          ` : `
-            <button class="btn btn-success" id="finish-exam-btn">${icon('check', 16)} Hoàn tất & Nộp bài</button>
-          `}
-        </div>
+        `}
   `;
 }
 
@@ -940,8 +944,8 @@ function updateProgressAndPaletteInPlace(s) {
   });
 }
 
-function updateFlagButtonInPlace(s, q) {
-  const btn = document.getElementById('flag-q-btn');
+function updateFlagButtonInPlace(s, q, cardEl = document.getElementById('exam-question-card')) {
+  const btn = cardEl?.querySelector('[data-flag-btn]');
   if (!btn || !q) return;
   const flagged = s.flags.includes(q.id);
   btn.classList.toggle('btn-soft', flagged);
@@ -950,18 +954,34 @@ function updateFlagButtonInPlace(s, q) {
   playChoicePop(btn);
 }
 
-function updateRevealSlotInPlace(s, q) {
-  const slot = document.getElementById('reveal-now-slot');
+function updateRevealSlotInPlace(s, q, cardEl, qIdx) {
+  const slot = cardEl?.querySelector('[data-reveal-slot]');
   if (!slot || !q) return;
   const rev = getRevealForQuestion(s, q);
   const isRevealed = Boolean(s.instantFeedback && s.revealed[q.id] && rev);
   slot.innerHTML = renderRevealNowSlotHtml(s, q, isRevealed, s.answers[q.id]);
-  document.getElementById('reveal-now-btn')?.addEventListener('click', async () => {
-    await revealPracticeQuestion(s, q);
+  slot.querySelector('[data-reveal-now]')?.addEventListener('click', async () => {
+    await revealPracticeQuestion(s, q, qIdx);
   });
 }
 
+function refreshSingleCardInScroll(s, qIdx) {
+  const card = document.getElementById(`exam-q-card-${qIdx}`);
+  if (!card) return;
+  card.innerHTML = renderQuestionCardInner(s, qIdx, true);
+  bindQuestionCardEvents(s, card, qIdx);
+  updateProgressAndPaletteInPlace(s);
+}
+
 function swapQuestionCard(s, direction = 'none', newIdx = null) {
+  if (examViewMode === 'scroll') {
+    const targetIdx = newIdx !== null ? newIdx : s.currentIndex;
+    s.currentIndex = targetIdx;
+    persistActiveExam();
+    refreshSingleCardInScroll(s, targetIdx);
+    return;
+  }
+
   const prevQ = s.questions[s.currentIndex];
   const nextQ = newIdx !== null ? s.questions[newIdx] : prevQ;
   const prevGrp = (prevQ?.audio_group || '').trim();
@@ -972,7 +992,6 @@ function swapQuestionCard(s, direction = 'none', newIdx = null) {
   const card = document.getElementById('exam-question-card');
   if (!card) {
     if (newIdx !== null) s.currentIndex = newIdx;
-    showHint = false;
     persistActiveExam();
     triggerRender();
     return;
@@ -981,12 +1000,11 @@ function swapQuestionCard(s, direction = 'none', newIdx = null) {
   const applySwap = (enterCls) => {
     if (newIdx !== null) {
       s.currentIndex = newIdx;
-      showHint = false;
       persistActiveExam();
     }
-    card.innerHTML = renderQuestionCardInner(s);
+    card.innerHTML = renderQuestionCardInner(s, s.currentIndex, false);
     card.classList.remove('q-exit-left', 'q-exit-right', 'q-enter-from-right', 'q-enter-from-left');
-    bindQuestionCardEvents(s);
+    bindQuestionCardEvents(s, card, s.currentIndex);
     updateProgressAndPaletteInPlace(s);
     if (enterCls) {
       void card.offsetWidth;
@@ -1025,7 +1043,7 @@ function swapQuestionCard(s, direction = 'none', newIdx = null) {
   }, 150);
 }
 
-async function revealPracticeQuestion(s, q) {
+async function revealPracticeQuestion(s, q, qIdx = s.currentIndex) {
   if (!s || !q || !s.instantFeedback || s.revealed[q.id] || isRevealing) return;
   isRevealing = true;
   try {
@@ -1054,7 +1072,11 @@ async function revealPracticeQuestion(s, q) {
     s.revealedData[q.id] = data;
     s.revealed[q.id] = true;
     persistActiveExam();
-    swapQuestionCard(s, 'none');
+    if (examViewMode === 'scroll') {
+      refreshSingleCardInScroll(s, qIdx);
+    } else {
+      swapQuestionCard(s, 'none');
+    }
   } catch (err) {
     isAiGrading = false;
     showToast(`Không kiểm tra được đáp án: ${err.message}`, 'error');
@@ -1259,13 +1281,23 @@ export function renderExamView() {
           <div class="flex items-center gap-2 text-xs text-muted flex-wrap">
             <span id="exam-progress-text">Đã trả lời ${answeredCount}/${s.questions.length} câu (${progressPct}%)</span>
             ${s.shuffled ? `<span class="badge badge-neutral" style="padding:1px 7px;font-size:10.5px;">${icon('shuffle', 11)} Đã trộn theo phần</span>` : ''}
-            ${s.instantFeedback ? `<span class="badge badge-info" style="padding:1px 7px;font-size:10.5px;">Xem giải ngay (không tính BXH)</span>` : ''}
+            ${s.instantFeedback
+              ? `<span class="badge badge-info" style="padding:1px 7px;font-size:10.5px;">📖 Chế độ Học • Chấm ngay (không tính BXH)</span>`
+              : `<span class="badge badge-primary" style="padding:1px 7px;font-size:10.5px;">⏱ Thi thử • Nộp xong mới chấm</span>`}
             <span id="exam-combo-slot">${liveCombo >= 2 ? `<span class="combo-pill">🔥 Combo x${liveCombo}</span>` : ''}</span>
           </div>
         </div>
       </div>
 
       <div class="flex items-center gap-2 flex-wrap">
+        <div class="exam-view-switch" role="group" aria-label="Chế độ hiển thị câu hỏi">
+          <button type="button" class="exam-view-btn ${examViewMode === 'single' ? 'active' : ''}" data-exam-view-mode="single" title="Xem từng câu một">
+            ${icon('square', 13)} <span class="hide-mobile">Từng câu</span>
+          </button>
+          <button type="button" class="exam-view-btn ${examViewMode === 'scroll' ? 'active' : ''}" data-exam-view-mode="scroll" title="Kéo xuống xem toàn bộ danh sách câu">
+            ${icon('list', 13)} <span class="hide-mobile">Danh sách</span>
+          </button>
+        </div>
         <span class="badge badge-warning" id="exam-afk-badge" style="display:${isAfkNow ? 'inline-flex' : 'none'};" title="Không có thao tác > 60s hoặc rời tab — tạm dừng tính giờ học">
           AFK • Dừng tính giờ học
         </span>
@@ -1283,9 +1315,26 @@ export function renderExamView() {
 
     <div class="exam-layout">
       <div class="question-stage" id="question-stage">
-        <div class="card question-card" id="exam-question-card">
-          ${renderQuestionCardInner(s)}
-        </div>
+        ${examViewMode === 'scroll' ? `
+          <div class="question-scroll-list">
+            ${s.questions.map((_, idx) => `
+              <div class="card question-card question-scroll-card" id="exam-q-card-${idx}" data-q-idx="${idx}">
+                ${renderQuestionCardInner(s, idx, true)}
+              </div>
+            `).join('')}
+            <div class="card scroll-submit-bar">
+              <div>
+                <div class="fw-700 text-sm">Đã xem hết ${s.questions.length} câu hỏi</div>
+                <div class="text-xs text-muted">Kiểm tra lại các câu chưa trả lời trên bảng số câu rồi bấm nộp bài.</div>
+              </div>
+              <button class="btn btn-success btn-lg" id="scroll-finish-exam-btn">${icon('check', 16)} Hoàn tất & Nộp bài</button>
+            </div>
+          </div>
+        ` : `
+          <div class="card question-card" id="exam-question-card">
+            ${renderQuestionCardInner(s, s.currentIndex, false)}
+          </div>
+        `}
       </div>
 
       <aside class="card palette-card">
@@ -1497,29 +1546,43 @@ function renderExamResults(s) {
 }
 
 function goIndex(s, newIdx) {
-  if (!s || isSliding || newIdx === s.currentIndex || newIdx < 0 || newIdx >= s.questions.length) return;
+  if (!s || newIdx < 0 || newIdx >= s.questions.length) return;
+  if (examViewMode === 'scroll') {
+    s.currentIndex = newIdx;
+    persistActiveExam();
+    updateProgressAndPaletteInPlace(s);
+    const el = document.getElementById(`exam-q-card-${newIdx}`);
+    if (el) {
+      el.scrollIntoView({ behavior: prefersReducedMotion() ? 'instant' : 'smooth', block: 'start' });
+      el.classList.remove('q-flash');
+      void el.offsetWidth;
+      el.classList.add('q-flash');
+      setTimeout(() => el.classList.remove('q-flash'), 900);
+    }
+    return;
+  }
+  if (isSliding || newIdx === s.currentIndex) return;
   const dir = newIdx > s.currentIndex ? 'next' : 'prev';
   swapQuestionCard(s, dir, newIdx);
 }
 
-function bindQuestionCardEvents(s) {
-  const q = s.questions[s.currentIndex];
-  const card = document.getElementById('exam-question-card');
+function bindQuestionCardEvents(s, card = document.getElementById('exam-question-card'), qIdx = s.currentIndex) {
+  const q = s.questions[qIdx];
   if (!q || !card) return;
 
-  document.getElementById('prev-q-btn')?.addEventListener('click', () => goIndex(s, s.currentIndex - 1));
-  document.getElementById('next-q-btn')?.addEventListener('click', () => goIndex(s, s.currentIndex + 1));
-  document.getElementById('finish-exam-btn')?.addEventListener('click', () => submitExam(false));
+  card.querySelector('[data-prev-q]')?.addEventListener('click', () => goIndex(s, qIdx - 1));
+  card.querySelector('[data-next-q]')?.addEventListener('click', () => goIndex(s, qIdx + 1));
+  card.querySelector('[data-finish-exam]')?.addEventListener('click', () => submitExam(false));
 
   // Listening player controls (TTS & HTML5 Audio)
   card.querySelector('[data-audio-play]')?.addEventListener('click', () => playTtsScript(s, q));
-  card.querySelector('#audio-speed-btn')?.addEventListener('click', (e) => {
+  card.querySelector('[data-audio-speed-btn]')?.addEventListener('click', () => {
     const speeds = [0.85, 0.95, 1.1];
     const nextIdx = (speeds.indexOf(audioPlaybackRate) + 1) % speeds.length;
     audioPlaybackRate = speeds[nextIdx];
-    e.currentTarget.textContent = `${audioPlaybackRate}x`;
+    document.querySelectorAll('[data-audio-speed-btn]').forEach((b) => { b.textContent = `${audioPlaybackRate}x`; });
   });
-  const htmlAudio = card.querySelector('#exam-html-audio');
+  const htmlAudio = card.querySelector('[data-audio-html]');
   if (htmlAudio) {
     const groupKey = htmlAudio.dataset.audioGroup || q.id;
     const maxP = Number(htmlAudio.dataset.maxPlays || 0);
@@ -1534,26 +1597,25 @@ function bindQuestionCardEvents(s) {
         }
         s.audioPlaysUsed[groupKey] = used + 1;
         persistActiveExam();
-        const badge = document.getElementById('audio-plays-badge');
-        if (badge) {
-          const left = Math.max(0, maxP - s.audioPlaysUsed[groupKey]);
+        const left = Math.max(0, maxP - s.audioPlaysUsed[groupKey]);
+        document.querySelectorAll(`[data-audio-plays-badge="${groupKey}"]`).forEach((badge) => {
           badge.textContent = left > 0 ? `Còn ${left}/${maxP} lượt nghe` : `Đã nghe đủ ${maxP}/${maxP} lượt`;
-        }
+        });
       }
     });
   }
 
-  document.getElementById('flag-q-btn')?.addEventListener('click', () => {
+  card.querySelector('[data-flag-btn]')?.addEventListener('click', () => {
     const idx = s.flags.indexOf(q.id);
     if (idx >= 0) s.flags.splice(idx, 1);
     else s.flags.push(q.id);
     persistActiveExam();
-    updateFlagButtonInPlace(s, q);
+    updateFlagButtonInPlace(s, q, card);
     updateProgressAndPaletteInPlace(s);
   });
 
-  document.getElementById('bookmark-q-btn')?.addEventListener('click', async () => {
-    const btn = document.getElementById('bookmark-q-btn');
+  card.querySelector('[data-bookmark-btn]')?.addEventListener('click', async () => {
+    const btn = card.querySelector('[data-bookmark-btn]');
     const cur = isBookmarked(q.id);
     const next = await db.toggleBookmark(state.user, q.id, cur);
     await refreshData();
@@ -1565,27 +1627,30 @@ function bindQuestionCardEvents(s) {
     showToast(next ? 'Đã lưu câu hỏi vào danh sách đánh dấu.' : 'Đã bỏ đánh dấu câu hỏi.', 'info', 2000);
   });
 
-  document.getElementById('toggle-hint-btn')?.addEventListener('click', () => {
-    showHint = !showHint;
-    const btn = document.getElementById('toggle-hint-btn');
-    const slot = document.getElementById('hint-box-slot');
+  card.querySelector('[data-toggle-hint]')?.addEventListener('click', () => {
+    const isNowOpen = !openHints.has(q.id);
+    if (isNowOpen) openHints.add(q.id);
+    else openHints.delete(q.id);
+    const btn = card.querySelector('[data-toggle-hint]');
+    const slot = card.querySelector('[data-hint-slot]');
     if (btn) {
-      btn.innerHTML = `${icon('lightbulb', 15)} ${showHint ? 'Ẩn gợi ý' : 'Xem gợi ý'}`;
+      btn.innerHTML = `${icon('lightbulb', 15)} ${isNowOpen ? 'Ẩn gợi ý' : 'Xem gợi ý'}`;
       playChoicePop(btn);
     }
     if (slot) {
-      slot.innerHTML = showHint ? `<div class="hint-box rich-text"><strong>Gợi ý:</strong> ${renderRichText(q.hint)}</div>` : '';
+      slot.innerHTML = isNowOpen ? `<div class="hint-box rich-text"><strong>Gợi ý:</strong> ${renderRichText(q.hint)}</div>` : '';
     }
   });
 
   card.querySelectorAll('[data-pick-opt]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (s.instantFeedback && s.revealed[q.id]) return;
+      s.currentIndex = qIdx;
       s.answers[q.id] = btn.dataset.pickOpt;
       persistActiveExam();
       if (s.instantFeedback) {
         playChoicePop(btn);
-        await revealPracticeQuestion(s, q);
+        await revealPracticeQuestion(s, q, qIdx);
       } else {
         card.querySelectorAll('[data-pick-opt]').forEach((b) => b.classList.toggle('selected', b === btn));
         playChoicePop(btn);
@@ -1597,11 +1662,12 @@ function bindQuestionCardEvents(s) {
   card.querySelectorAll('[data-pick-tf]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (s.instantFeedback && s.revealed[q.id]) return;
+      s.currentIndex = qIdx;
       s.answers[q.id] = btn.dataset.pickTf;
       persistActiveExam();
       if (s.instantFeedback) {
         playChoicePop(btn);
-        await revealPracticeQuestion(s, q);
+        await revealPracticeQuestion(s, q, qIdx);
       } else {
         card.querySelectorAll('[data-pick-tf]').forEach((b) => b.classList.toggle('selected', b === btn));
         playChoicePop(btn);
@@ -1613,6 +1679,7 @@ function bindQuestionCardEvents(s) {
   card.querySelectorAll('[data-pick-tf4]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (s.instantFeedback && s.revealed[q.id]) return;
+      s.currentIndex = qIdx;
       const idx = Number(btn.dataset.pickTf4);
       const val = btn.dataset.val;
       const parts = getTf4Parts(s.answers[q.id]);
@@ -1627,30 +1694,31 @@ function bindQuestionCardEvents(s) {
       updateProgressAndPaletteInPlace(s);
 
       if (s.instantFeedback && parts.every((p) => p === 'T' || p === 'F')) {
-        await revealPracticeQuestion(s, q);
+        await revealPracticeQuestion(s, q, qIdx);
       } else if (s.instantFeedback) {
-        updateRevealSlotInPlace(s, q);
+        updateRevealSlotInPlace(s, q, card, qIdx);
       }
     });
   });
 
-  document.getElementById('short-answer-input')?.addEventListener('input', (e) => {
+  card.querySelector('[data-short-input]')?.addEventListener('input', (e) => {
+    s.currentIndex = qIdx;
     s.answers[q.id] = e.target.value;
-    const wc = document.getElementById('essay-word-count');
+    const wc = card.querySelector('[data-essay-wc]');
     if (wc) wc.textContent = String(countWords(e.target.value));
     persistActiveExam();
     updateProgressAndPaletteInPlace(s);
   });
-  document.getElementById('short-answer-input')?.addEventListener('keydown', async (e) => {
+  card.querySelector('[data-short-input]')?.addEventListener('keydown', async (e) => {
     if (e.key === 'Enter' && q.type !== 'writing' && q.type !== 'essay' && s.instantFeedback && !s.revealed[q.id]) {
-      await revealPracticeQuestion(s, q);
+      await revealPracticeQuestion(s, q, qIdx);
     }
   });
-  document.getElementById('check-short-btn')?.addEventListener('click', async () => {
-    await revealPracticeQuestion(s, q);
+  card.querySelector('[data-check-short]')?.addEventListener('click', async () => {
+    await revealPracticeQuestion(s, q, qIdx);
   });
-  document.getElementById('reveal-now-btn')?.addEventListener('click', async () => {
-    await revealPracticeQuestion(s, q);
+  card.querySelector('[data-reveal-now]')?.addEventListener('click', async () => {
+    await revealPracticeQuestion(s, q, qIdx);
   });
 }
 
@@ -1722,12 +1790,29 @@ export function bindExamEvents() {
 
   // Active exam mode
   startExamClock();
-  bindQuestionCardEvents(s);
+  document.querySelectorAll('[data-exam-view-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.examViewMode === 'scroll' ? 'scroll' : 'single';
+      if (next === examViewMode) return;
+      examViewMode = next;
+      try { localStorage.setItem(VIEW_MODE_KEY, next); } catch { /* ignore */ }
+      triggerRender();
+    });
+  });
 
-  // Touch swipe navigation on mobile & tablet
+  if (examViewMode === 'scroll') {
+    document.querySelectorAll('.question-scroll-card[data-q-idx]').forEach((cardEl) => {
+      bindQuestionCardEvents(s, cardEl, Number(cardEl.dataset.qIdx));
+    });
+    document.getElementById('scroll-finish-exam-btn')?.addEventListener('click', () => submitExam(false));
+  } else {
+    bindQuestionCardEvents(s, document.getElementById('exam-question-card'), s.currentIndex);
+  }
+
+  // Touch swipe navigation on mobile & tablet (only in single-card mode!)
   unbindSwipeListeners();
   const stageEl = document.getElementById('question-stage');
-  if (stageEl) {
+  if (stageEl && examViewMode === 'single') {
     let sx = 0;
     let sy = 0;
     let st = 0;
@@ -1796,19 +1881,24 @@ export function bindExamEvents() {
     const curQ = cur.questions[cur.currentIndex];
     if (!curQ) return;
 
-    if (e.key === 'ArrowRight') goIndex(cur, cur.currentIndex + 1);
-    else if (e.key === 'ArrowLeft') goIndex(cur, cur.currentIndex - 1);
+    if (examViewMode === 'single' && e.key === 'ArrowRight') goIndex(cur, cur.currentIndex + 1);
+    else if (examViewMode === 'single' && e.key === 'ArrowLeft') goIndex(cur, cur.currentIndex - 1);
     else if (e.key.toLowerCase() === 'f') {
       const i = cur.flags.indexOf(curQ.id);
       if (i >= 0) cur.flags.splice(i, 1);
       else cur.flags.push(curQ.id);
       persistActiveExam();
-      updateFlagButtonInPlace(cur, curQ);
+      const targetCard = examViewMode === 'scroll'
+        ? document.getElementById(`exam-q-card-${cur.currentIndex}`)
+        : document.getElementById('exam-question-card');
+      updateFlagButtonInPlace(cur, curQ, targetCard);
       updateProgressAndPaletteInPlace(cur);
     } else if (curQ.type === 'mcq' && !(cur.instantFeedback && cur.revealed[curQ.id])) {
       const map = { a: 0, b: 1, c: 2, d: 3, '1': 0, '2': 1, '3': 2, '4': 3 };
       const dispIdx = map[e.key.toLowerCase()];
-      const card = document.getElementById('exam-question-card');
+      const card = examViewMode === 'scroll'
+        ? document.getElementById(`exam-q-card-${cur.currentIndex}`)
+        : document.getElementById('exam-question-card');
       const dispBtns = card ? Array.from(card.querySelectorAll('[data-pick-opt]')) : [];
       const matchedBtn = dispIdx !== undefined ? dispBtns[dispIdx] : null;
       if (matchedBtn) {
@@ -1817,7 +1907,7 @@ export function bindExamEvents() {
         persistActiveExam();
         if (cur.instantFeedback) {
           playChoicePop(matchedBtn);
-          await revealPracticeQuestion(cur, curQ);
+          await revealPracticeQuestion(cur, curQ, cur.currentIndex);
         } else {
           dispBtns.forEach((b) => b.classList.toggle('selected', b === matchedBtn));
           playChoicePop(matchedBtn);

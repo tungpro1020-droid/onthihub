@@ -383,7 +383,7 @@ export async function updateProfile(userId, patch) {
 export async function loadAllData(user) {
   if (mode === 'supabase') {
     const isAdmin = user?.role === 'admin';
-    const [subjectsR, topicsR, examsR, questionsR, decksR, cardsR, attemptsR, wrongR, bmR, fcProgR, sessionsR] =
+    const [subjectsR, topicsR, examsR, questionsR, decksR, cardsR, attemptsR, wrongR, bmR, fcProgR, sessionsR, pinsR, examProgR] =
       await Promise.all([
         supabaseClient.from('subjects').select('*').order('sort_order'),
         supabaseClient.from('topics').select('*').order('sort_order'),
@@ -398,6 +398,8 @@ export async function loadAllData(user) {
         user ? supabaseClient.from('bookmarks').select('*').eq('user_id', user.id) : { data: [] },
         user ? supabaseClient.from('flashcard_progress').select('*').eq('user_id', user.id) : { data: [] },
         user ? supabaseClient.from('study_sessions').select('*').eq('user_id', user.id).order('study_date', { ascending: false }) : { data: [] },
+        user ? supabaseClient.from('exam_pins').select('exam_id,created_at').eq('user_id', user.id).order('created_at', { ascending: false }) : { data: [] },
+        user ? supabaseClient.rpc('get_my_exam_progress') : { data: [] },
       ]);
 
     const firstErr = [subjectsR, topicsR, examsR, questionsR, decksR, cardsR].find((r) => r.error)?.error;
@@ -421,12 +423,16 @@ export async function loadAllData(user) {
       bookmarks: bmR.data || [],
       flashcardProgress: fcProgR.data || [],
       studySessions: sessionsR.data || [],
+      examPins: (pinsR?.data || []).map((r) => r.exam_id),
+      examProgress: Array.isArray(examProgR?.data) ? examProgR.data : [],
       userCount,
     };
   }
 
   const db = await ensureLocalDb();
   const uidVal = user?.id;
+  const demoPins = readDemoExamPins(uidVal);
+  const demoProgress = computeDemoExamProgress(db, uidVal);
   return {
     subjects: [...db.subjects].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)),
     topics: [...db.topics].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)),
@@ -439,8 +445,83 @@ export async function loadAllData(user) {
     bookmarks: uidVal ? db.bookmarks.filter((b) => b.user_id === uidVal) : [],
     flashcardProgress: uidVal ? db.flashcard_progress.filter((p) => p.user_id === uidVal) : [],
     studySessions: uidVal ? db.study_sessions.filter((s) => s.user_id === uidVal) : [],
+    examPins: demoPins,
+    examProgress: demoProgress,
     userCount: db.users.length,
   };
+}
+
+// ---- EXAM PINS & PROGRESS HELPERS ----
+const DEMO_PINS_KEY = 'onthihub_demo_exam_pins_v1';
+
+function readDemoExamPins(userId) {
+  if (!userId) return [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(DEMO_PINS_KEY) || '{}');
+    return Array.isArray(raw[userId]) ? raw[userId] : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeDemoExamPins(userId, list) {
+  if (!userId) return;
+  try {
+    const raw = JSON.parse(localStorage.getItem(DEMO_PINS_KEY) || '{}');
+    raw[userId] = list;
+    localStorage.setItem(DEMO_PINS_KEY, JSON.stringify(raw));
+  } catch {
+    // ignore
+  }
+}
+
+function computeDemoExamProgress(db, userId) {
+  if (!userId) return [];
+  const attemptedSet = new Set();
+  for (const att of (db.attempts || [])) {
+    if (att.user_id !== userId) continue;
+    for (const [qid, val] of Object.entries(att.answers || {})) {
+      if (val !== undefined && val !== null && String(val).trim() !== '') attemptedSet.add(qid);
+    }
+  }
+  const unmasteredSet = new Set();
+  for (const w of (db.wrong_answers || [])) {
+    if (w.user_id !== userId) continue;
+    attemptedSet.add(w.question_id);
+    if (!w.mastered) unmasteredSet.add(w.question_id);
+  }
+  const byExam = new Map();
+  for (const q of (db.questions || [])) {
+    if (!q.exam_id || q.is_published === false) continue;
+    const entry = byExam.get(q.exam_id) || { exam_id: q.exam_id, total_questions: 0, attempted_count: 0, mastered_count: 0 };
+    entry.total_questions += 1;
+    if (attemptedSet.has(q.id)) {
+      entry.attempted_count += 1;
+      if (!unmasteredSet.has(q.id)) entry.mastered_count += 1;
+    }
+    byExam.set(q.exam_id, entry);
+  }
+  return Array.from(byExam.values());
+}
+
+export async function toggleExamPin(user, examId, isCurrentlyPinned) {
+  if (!user || !examId) return Boolean(isCurrentlyPinned);
+  if (mode === 'supabase') {
+    if (isCurrentlyPinned) {
+      const { error } = await supabaseClient.from('exam_pins').delete().eq('user_id', user.id).eq('exam_id', examId);
+      if (error) throw new Error(error.message);
+      return false;
+    }
+    const { error } = await supabaseClient.from('exam_pins').upsert({ user_id: user.id, exam_id: examId });
+    if (error) throw new Error(error.message);
+    return true;
+  }
+  const cur = readDemoExamPins(user.id);
+  const next = isCurrentlyPinned
+    ? cur.filter((id) => id !== examId)
+    : [examId, ...cur.filter((id) => id !== examId)];
+  writeDemoExamPins(user.id, next);
+  return !isCurrentlyPinned;
 }
 
 // =====================================================================

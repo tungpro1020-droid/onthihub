@@ -2736,6 +2736,97 @@ body.in-study-room .main-content {
   padding: 6px 0;
 }
 
+/* ---- ĐỢT 1: EXAM PINS, PROGRESS BARS, STUDY/EXAM SPLIT & SCROLL LIST ---- */
+.pin-exam-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), color var(--transition-fast), background var(--transition-fast), transform var(--transition-fast);
+}
+.pin-exam-btn:hover {
+  border-color: var(--warning-border);
+  color: var(--warning);
+  transform: translateY(-1px);
+}
+.pin-exam-btn.active {
+  background: var(--warning-soft);
+  border-color: var(--warning-border);
+  color: var(--warning);
+}
+.exam-card.is-pinned {
+  border-color: color-mix(in srgb, var(--warning) 42%, var(--border));
+}
+.exam-progress-mini {
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.exam-mode-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.exam-view-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  gap: 2px;
+}
+.exam-view-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--radius-full);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.exam-view-btn:hover {
+  color: var(--text);
+}
+.exam-view-btn.active {
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: var(--shadow-xs);
+}
+.question-scroll-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.question-scroll-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 320px;
+  scroll-margin-top: 86px;
+}
+.question-scroll-card.q-flash {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+.scroll-submit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 /* ---- STUDY ROOM: PRIVATE SPACES & DISCORD VOICE DOCK ---- */
 .sr-active-room-alert {
   display: flex;

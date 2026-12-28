@@ -5,12 +5,14 @@ import { escapeHtml } from '../math.js';
 import {
   getDueFlashcardsCount,
   getDueWrongCount,
+  getExamProgress,
   getSubjectById,
   getTodayMinutesSpent,
   getTodayQuestionsDone,
   navigate,
   state,
 } from '../store.js';
+import { startExamSession } from './exam.js';
 import { daysAgoIso, formatDateTimeVi, formatDuration, getEffectiveStreak, todayIsoDate } from '../utils.js';
 
 function getWeeklyData() {
@@ -68,6 +70,10 @@ export function renderDashboardView() {
   const cfRank = getCodeforcesRank(user?.elo_rating || 1200, user?.rated_attempts_count ?? 0);
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Chào buổi sáng' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
+
+  const pinnedExams = (state.examPins || [])
+    .map((id) => state.exams.find((e) => e.id === id))
+    .filter((e) => e && (e.is_published !== false || user?.role === 'admin'));
 
   return `
     <div class="hero-banner">
@@ -186,6 +192,43 @@ export function renderDashboardView() {
       </div>
     </div>
 
+    ${pinnedExams.length > 0 ? `
+      <div class="card mb-4 pinned-exams-section">
+        <div class="card-header">
+          <div class="flex items-center gap-2">
+            <span class="kpi-icon" style="width:30px;height:30px;background:var(--warning-soft);color:var(--warning);">${icon('pin', 15)}</span>
+            <div>
+              <h2 class="section-title">Bộ đề đã ghim</h2>
+              <div class="text-xs text-muted">Truy cập nhanh các bộ đề quan trọng bạn đang ôn</div>
+            </div>
+          </div>
+          <button class="btn btn-ghost btn-sm" data-go="exam-system">Xem kho đề ${icon('chevronRight', 15)}</button>
+        </div>
+        <div class="grid grid-3" style="gap:10px;">
+          ${pinnedExams.slice(0, 6).map((ex) => {
+            const sub = getSubjectById(ex.subject_id);
+            const prog = getExamProgress(ex.id);
+            return `
+              <div class="card-soft flex-col gap-2" style="padding:12px;">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="badge badge-neutral" style="font-size:10.5px;">${escapeHtml(sub?.name || 'Đa môn')}</span>
+                  <span class="text-xs fw-700 text-primary">${prog.mastered_pct}%</span>
+                </div>
+                <div class="fw-700 text-sm" style="line-height:1.35;">${escapeHtml(ex.title)}</div>
+                <div class="progress-track" style="height:5px;">
+                  <div class="progress-fill" style="width:${prog.mastered_pct}%;"></div>
+                </div>
+                <div class="exam-mode-actions">
+                  <button type="button" class="btn btn-primary btn-sm" data-dash-exam="${escapeHtml(ex.id)}">${icon('timer', 13)} Thi thử</button>
+                  <button type="button" class="btn btn-soft btn-sm" data-dash-study="${escapeHtml(ex.id)}">${icon('lightbulb', 13)} Học</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    ` : ''}
+
     <div class="dashboard-split">
       <div class="card">
         <div class="card-header">
@@ -260,5 +303,26 @@ export function renderDashboardView() {
 export function bindDashboardEvents() {
   document.querySelectorAll('[data-go]').forEach((el) => {
     el.addEventListener('click', () => navigate(el.dataset.go));
+  });
+  const launch = (examId, instantFeedback) => {
+    const exam = state.exams.find((e) => e.id === examId);
+    if (!exam) return;
+    const qs = state.questions.filter((q) => q.exam_id === exam.id).sort((a, b) => (a.question_order || 0) - (b.question_order || 0));
+    if (!qs.length) return;
+    startExamSession({
+      mode: 'exam',
+      exam_id: exam.id,
+      subject_id: exam.subject_id,
+      title: instantFeedback ? `[Luyện tập] ${exam.title}` : exam.title,
+      questions: qs,
+      durationSeconds: instantFeedback ? 0 : exam.duration_minutes * 60,
+      instantFeedback,
+    });
+  };
+  document.querySelectorAll('[data-dash-exam]').forEach((btn) => {
+    btn.addEventListener('click', () => launch(btn.dataset.dashExam, false));
+  });
+  document.querySelectorAll('[data-dash-study]').forEach((btn) => {
+    btn.addEventListener('click', () => launch(btn.dataset.dashStudy, true));
   });
 }
